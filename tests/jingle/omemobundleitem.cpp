@@ -5,6 +5,7 @@
 #define main iris_omemoelement_main
 #include "omemoelement.cpp"
 #undef main
+#include <iris/xmpp_pubsub.h>
 
 namespace {
 QByteArray pinned(const Endpoint &endpoint, const Jid &owner, uint32_t id)
@@ -66,6 +67,65 @@ int main(int argc, char **argv)
             check(retry->success() && device.omemo->ownDeviceId() == id, "Publication retry changed local identity");
         }
     }
+    // A restored local identity must preserve the other devices published while it was offline.
+    // A valid event in the current connection also supersedes an in-flight IQ result.
+    for (const auto protocol : { OmemoProtocol::Omemo2, OmemoProtocol::Legacy }) {
+        if (!alice.omemo->supportedProtocols().testFlag(protocol))
+            continue;
+        const bool legacy = protocol == OmemoProtocol::Legacy;
+        Endpoint device(legacy ? QStringLiteral("freshness-legacy") : QStringLiteral("freshness-modern"));
+        check(wait(device.omemo->setUp(), device, alice)->success(), "initial setup failed");
+        const auto owner = device.jid.bare();
+        const auto ownId = device.omemo->ownDeviceId();
+        const auto node = legacy ? OmemoEncryption::legacyDevicesNode() : OmemoEncryption::devicesNode();
+        const auto ns = legacy ? OmemoEncryption::legacyNamespaceUri() : OmemoEncryption::namespaceUri();
+        const uint32_t otherId = ownId == 123456 ? 123457 : 123456;
+        const uint32_t newerId = ownId == 123458 ? 123459 : 123458;
+        const auto makeList = [&](uint32_t extra) {
+            auto root = pepDocument.createElementNS(ns, legacy ? QStringLiteral("list") : QStringLiteral("devices"));
+            for (const auto id : { ownId, extra }) {
+                auto child = pepDocument.createElementNS(ns, QStringLiteral("device"));
+                child.setAttribute(QStringLiteral("id"), QString::number(id));
+                root.appendChild(child);
+            }
+            return root;
+        };
+        const auto contains = [&](uint32_t id) {
+            const auto list = pep.value(owner).value(node).value(QStringLiteral("current"));
+            for (auto child = list.firstChildElement(); !child.isNull(); child = child.nextSiblingElement())
+                if (child.attribute(QStringLiteral("id")).toUInt() == id)
+                    return true;
+            return false;
+        };
+        pep[owner][node][QStringLiteral("current")] = makeList(otherId);
+        delete device.omemo;
+        device.omemo = new OmemoEncryption(&device.client, &device.storage, &device.trust);
+        int reads = 0;
+        onStanza = [&](const Endpoint &from, QDomElement &stanza) {
+            const auto items = stanza.firstChildElement(QStringLiteral("pubsub")).firstChildElement(QStringLiteral("items"));
+            if (&from == &device && stanza.attribute(QStringLiteral("type")) == QLatin1String("get")
+                && items.attribute(QStringLiteral("node")) == node)
+                ++reads;
+        };
+        check(wait(device.omemo->setUp(), device, alice)->success() && contains(otherId) && reads == 1,
+              "setup did not synchronize the restored own device list");
+        check(wait(device.omemo->publishOwnDevice(protocol), device, alice)->success() && reads == 1,
+              "publication redundantly fetched a synchronized own device list");
+
+        // Simulate a new connection and a newer notification delivered before the older IQ answer.
+        emit device.client.disconnected();
+        auto *first = device.omemo->refreshDevices(device.jid, protocol, false);
+        auto *second = device.omemo->refreshDevices(device.jid, protocol, false);
+        emit device.client.pubSubManager()->itemPublished(device.jid, node,
+                                                          PubSubItem(QStringLiteral("current"), makeList(newerId)));
+        check(wait(first, device, alice)->success() && wait(second, device, alice)->success() && reads == 2,
+              "concurrent device-list queries were not coalesced");
+        check(wait(device.omemo->publishOwnDevice(protocol), device, alice)->success() && reads == 2
+                  && contains(newerId) && !contains(otherId),
+              "an older IQ result replaced the current PEP event");
+        onStanza = {};
+    }
+
     const auto bobId   = bob.omemo->ownDeviceId();
     const auto bundles = OmemoEncryption::bundlesNode();
     const auto bobJid  = bob.jid.bare();

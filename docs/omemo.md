@@ -96,6 +96,15 @@ messages without consuming them. OMEMO uses it for the device-list and bundle no
 application protocols such as AnyKeep synchronization can use exactly the same
 manager.
 
+The own device list must be synchronized for each wire profile before normal
+publication. A successful list retrieval or valid PEP notification in the
+current connection is sufficient; publication does not require another GET.
+Disconnect invalidates list freshness, not stored identities or ratchets.
+Concurrent requests for the same bare JID and profile share one IQ; a valid
+notification received while that IQ is pending takes precedence over its
+result. A failed retrieval (other than a confirmed missing item) does not
+authorize overwriting the cached list.
+
 ## OMEMO implementation
 
 `OmemoEncryption` is one OMEMO engine with two wire profiles:

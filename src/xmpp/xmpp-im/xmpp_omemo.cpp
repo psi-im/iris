@@ -21,6 +21,7 @@
 
 #include <QDateTime>
 #include <QDomDocument>
+#include <QHash>
 #include <QPointer>
 #include <QSet>
 #include <QTimer>
@@ -383,6 +384,13 @@ public:
         | EncryptionTrustLevel::ManuallyTrusted | EncryptionTrustLevel::Authenticated;
     EncryptionTrustLevel newIdentityTrust = EncryptionTrustLevel::AutomaticallyTrusted;
     QSet<QString>        fetchedDeviceLists;
+    using DeviceListCallback = std::function<void(bool, QString)>;
+    struct DeviceListRequest {
+        QList<DeviceListCallback> callbacks;
+        bool supersededByEvent = false;
+    };
+    QHash<QString, std::shared_ptr<DeviceListRequest>> pendingDeviceLists;
+    bool checkingOwnIdentity = false;
     // OMEMO 2 identities shared by two devices of one owner: pinned from another device's bundle by an earlier
     // build, for all but one of them. Each is checked against the device's own bundle before it is trusted again.
     QSet<QPair<QString, uint32_t>> ambiguousPins;
@@ -2054,26 +2062,52 @@ public:
         return document;
     }
 
-    void fetchDeviceList(const QString &owner, OmemoProtocol protocol,
-                         const std::function<void(bool, QString)> &callback)
+    void fetchDeviceList(const QString &owner, OmemoProtocol protocol, const DeviceListCallback &callback)
     {
+        if (!client->hasStream()) {
+            callback(false, QStringLiteral("Disconnected"));
+            return;
+        }
+        const auto key = fetchedListKey(Jid(owner).bare(), protocol);
+        if (const auto pending = pendingDeviceLists.value(key)) {
+            pending->callbacks.append(callback);
+            return;
+        }
+        const auto request = std::make_shared<DeviceListRequest>();
+        request->callbacks.append(callback);
+        pendingDeviceLists.insert(key, request);
         const QStringList ids
             = protocol == OmemoProtocol::Omemo2 ? QStringList { QStringLiteral("current") } : QStringList {};
         const int maxItems = protocol == OmemoProtocol::Legacy ? 1 : 0;
         auto task = client->pubSubManager()->items(Jid(owner).bare(), protocolDevicesNode(protocol), ids, maxItems);
-        connect(task, &Task::finished, q, [this, task, owner, protocol, callback]() {
+        connect(task, &Task::finished, q, [this, task, owner, protocol, key, request]() {
+            const auto finish = [this, key, request](bool ok, const QString &error) {
+                if (pendingDeviceLists.value(key) == request)
+                    pendingDeviceLists.remove(key);
+                for (const auto &done : std::as_const(request->callbacks))
+                    done(ok, error);
+            };
+            if (pendingDeviceLists.value(key) != request) {
+                finish(false, QStringLiteral("Device list request invalidated"));
+                return;
+            }
+            // A valid PEP event received while the request was pending is authoritative.
+            if (request->supersededByEvent) {
+                finish(true, {});
+                return;
+            }
             if (!task->success()) {
                 if (task->error().condition == Stanza::Error::ErrorCond::ItemNotFound) {
                     auto       empty = emptyDeviceList(protocol);
                     QString    mergeError;
                     const bool ok = mergeDeviceList(owner, protocol, empty.documentElement(), &mergeError);
-                    callback(ok, mergeError);
+                    finish(ok, mergeError);
                     return;
                 }
-                callback(false,
-                         task->statusString().isEmpty()
-                             ? QStringLiteral("Could not fetch %1 OMEMO device list").arg(protocolName(protocol))
-                             : task->statusString());
+                finish(false,
+                       task->statusString().isEmpty()
+                           ? QStringLiteral("Could not fetch %1 OMEMO device list").arg(protocolName(protocol))
+                           : task->statusString());
                 return;
             }
             QDomElement payload;
@@ -2083,17 +2117,26 @@ public:
             }
             if (payload.isNull()) {
                 auto empty = emptyDeviceList(protocol);
-                payload    = empty.documentElement();
-                QString    mergeError;
-                const bool ok = mergeDeviceList(owner, protocol, payload, &mergeError);
-                callback(ok, mergeError);
+                QString mergeError;
+                const bool ok = mergeDeviceList(owner, protocol, empty.documentElement(), &mergeError);
+                finish(ok, mergeError);
                 return;
             }
             QString    mergeError;
             const bool ok = mergeDeviceList(owner, protocol, payload, &mergeError);
-            callback(ok, mergeError);
+            finish(ok, mergeError);
         });
         task->go(true);
+    }
+
+    void ensureOwnDeviceList(OmemoProtocol protocol, const DeviceListCallback &callback)
+    {
+        const auto owner = client->jid().bare();
+        if (fetchedDeviceLists.contains(fetchedListKey(owner, protocol))) {
+            callback(true, {});
+            return;
+        }
+        fetchDeviceList(owner, protocol, callback);
     }
 
     static QString missingBundle(OmemoProtocol protocol, uint32_t id)
@@ -3233,6 +3276,10 @@ OmemoEncryption::OmemoEncryption(Client *client, OmemoStorage *storage, Encrypti
         return;
     }
     client->encryptionManager()->registerMethod(this);
+    connect(client, &Client::disconnected, this, [this]() {
+        d->fetchedDeviceLists.clear();
+        d->pendingDeviceLists.clear();
+    });
     connect(client->pubSubManager(), &PubSubManager::itemPublished, this,
             [this](const Jid &service, const QString &node, const PubSubItem &item) {
                 std::optional<OmemoProtocol> protocol;
@@ -3264,14 +3311,21 @@ OmemoEncryption::OmemoEncryption(Client *client, OmemoStorage *storage, Encrypti
                     emit warning(error);
                     return;
                 }
-                if (d->data.ownDevice && owner == d->client->jid().bare() && !ownPresentInUpdate) {
+                if (const auto pending = d->pendingDeviceLists.value(Private::fetchedListKey(owner, *protocol)))
+                    pending->supersededByEvent = true;
+                if (d->data.ownDevice && owner == d->client->jid().bare() && !ownPresentInUpdate
+                    && !d->checkingOwnIdentity && d->supportedProtocols.testFlag(*protocol)) {
                     auto job = publishOwnDevice(*protocol);
-                    connect(job, &EncryptionJob::finished, this, [this, job, protocol]() {
+                    const auto done = [this, job, protocol]() {
                         if (!job->success())
                             emit warning(QStringLiteral("%1 OMEMO device reannouncement failed: %2")
                                              .arg(protocolName(*protocol), job->errorString()));
                         job->deleteLater();
-                    });
+                    };
+                    if (job->isFinished())
+                        done();
+                    else
+                        connect(job, &EncryptionJob::finished, this, done);
                 }
             });
 }
@@ -3422,7 +3476,8 @@ EncryptionJob *OmemoEncryption::setUp(const QString &deviceLabel)
                   QStringLiteral("OMEMO is unavailable because its cryptographic backend did not initialize"));
         return job;
     }
-    const bool freshIdentity = !d->data.ownDevice;
+    const bool freshIdentity = !d->data.ownDevice || d->checkingOwnIdentity;
+    d->checkingOwnIdentity = freshIdentity;
     QString    error;
     if (!d->ensureLocalKeyMaterial(deviceLabel, &error)) {
         job->fail(EncryptionJob::Error::StorageError, error);
@@ -3491,6 +3546,7 @@ EncryptionJob *OmemoEncryption::setUp(const QString &deviceLabel)
                 collision = collision
                     || (existing != known.cend() && Private::protocolActive(*existing, OmemoProtocol::Legacy));
             if (!collision) {
+                d->checkingOwnIdentity = false;
                 publish();
                 return;
             }
@@ -3505,8 +3561,8 @@ EncryptionJob *OmemoEncryption::setUp(const QString &deviceLabel)
         guarded->fail(EncryptionJob::Error::CryptoError, QStringLiteral("Could not generate a unique OMEMO device id"));
     };
 
-    d->fetchDeviceList(self, OmemoProtocol::Omemo2,
-                       [this, guarded, self, checkCollisionAndPublish](bool modernOk, const QString &modernError) {
+    d->ensureOwnDeviceList(OmemoProtocol::Omemo2,
+                       [this, guarded, checkCollisionAndPublish](bool modernOk, const QString &modernError) {
                            if (!guarded)
                                return;
                            if (!modernOk) {
@@ -3517,8 +3573,8 @@ EncryptionJob *OmemoEncryption::setUp(const QString &deviceLabel)
                                checkCollisionAndPublish();
                                return;
                            }
-                           d->fetchDeviceList(
-                               self, OmemoProtocol::Legacy,
+                           d->ensureOwnDeviceList(
+                               OmemoProtocol::Legacy,
                                [guarded, checkCollisionAndPublish](bool legacyOk, const QString &legacyError) {
                                    if (!guarded)
                                        return;
@@ -3644,24 +3700,37 @@ EncryptionJob *OmemoEncryption::publishOwnDevice(OmemoProtocol protocol)
         job->fail(EncryptionJob::Error::NoSession, QStringLiteral("OMEMO local device is unavailable"));
         return job;
     }
-    const auto    document = d->makeDeviceListDocument(protocol);
-    PubSubOptions options;
-    if (protocol == OmemoProtocol::Omemo2)
-        options.insert(QStringLiteral("pubsub#access_model"), { QStringLiteral("open") });
-    const QString    itemId = QStringLiteral("current");
-    const PubSubItem item(itemId, document.documentElement());
-    d->publishPepItem(
-        protocolDevicesNode(protocol), item, options, [this, job, protocol](bool ok, const QString &publishError) {
-            if (ok) {
-                d->fetchedDeviceLists.insert(Private::fetchedListKey(d->client->jid().bare(), protocol));
-                job->complete(QByteArray());
-            } else {
-                job->fail(EncryptionJob::Error::NetworkError,
-                          publishError.isEmpty()
-                              ? QStringLiteral("Could not publish %1 OMEMO device list").arg(protocolName(protocol))
-                              : publishError);
-            }
-        });
+    const QPointer<EncryptionJob> guarded(job);
+    d->ensureOwnDeviceList(protocol, [this, guarded, protocol](bool listOk, const QString &listError) {
+        if (!guarded)
+            return;
+        if (!listOk) {
+            guarded->fail(EncryptionJob::Error::NetworkError, listError);
+            return;
+        }
+        if (!d->data.ownDevice || d->checkingOwnIdentity) {
+            guarded->fail(EncryptionJob::Error::NoSession, QStringLiteral("OMEMO local device is not initialized"));
+            return;
+        }
+        const auto document = d->makeDeviceListDocument(protocol);
+        PubSubOptions options;
+        if (protocol == OmemoProtocol::Omemo2)
+            options.insert(QStringLiteral("pubsub#access_model"), { QStringLiteral("open") });
+        const PubSubItem item(QStringLiteral("current"), document.documentElement());
+        d->publishPepItem(
+            protocolDevicesNode(protocol), item, options, [guarded, protocol](bool ok, const QString &publishError) {
+                if (!guarded)
+                    return;
+                if (ok) {
+                    guarded->complete(QByteArray());
+                } else {
+                    guarded->fail(EncryptionJob::Error::NetworkError,
+                                  publishError.isEmpty()
+                                      ? QStringLiteral("Could not publish %1 OMEMO device list").arg(protocolName(protocol))
+                                      : publishError);
+                }
+            });
+    });
     return job;
 }
 
@@ -4203,6 +4272,8 @@ bool OmemoEncryption::resetAllLocally()
         return false;
     d->data = d->storage->allData();
     d->fetchedDeviceLists.clear();
+    d->pendingDeviceLists.clear();
+    d->checkingOwnIdentity = false;
     d->updateReady();
     return true;
 }
