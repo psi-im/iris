@@ -108,7 +108,12 @@ public:
     int  minimumEnvelopeSize() const;
     void setMinimumEnvelopeSize(int bytes);
 
-    /** Generate local identity/prekeys if needed and publish both wire profiles. */
+    /**
+     * Generate local identity/prekeys if needed and publish each supported profile
+     * independently. The aggregate job fails if any profile fails, after all
+     * operations finish. Metadata details include successfulProfiles (QStringList)
+     * and profileErrors (QVariantMap), keyed by wire-profile name.
+     */
     EncryptionJob *setUp(const QString &deviceLabel = {});
 
     /** Refresh a PEP device list for the selected wire profile. */
@@ -123,7 +128,7 @@ public:
 
     EncryptionJob *publishOwnBundle(OmemoProtocol protocol);
     EncryptionJob *publishOwnDevice(OmemoProtocol protocol);
-    /** Publish both OMEMO 2 and legacy representations. */
+    /** Publish all supported profiles independently, with aggregate metadata as in setUp(). */
     EncryptionJob *publishOwnBundle();
     EncryptionJob *publishOwnDevice();
 

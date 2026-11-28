@@ -1954,6 +1954,59 @@ public:
         return result;
     }
 
+    void runProfileJobs(EncryptionJob *job, const std::function<EncryptionJob *(OmemoProtocol)> &start)
+    {
+        struct Result {
+            int pending = 0;
+            EncryptionJob::Error error = EncryptionJob::Error::None;
+            QStringList succeeded;
+            QVariantMap errors;
+        };
+        const auto result = std::make_shared<Result>();
+        QList<OmemoProtocol> protocols;
+        for (const auto protocol : { OmemoProtocol::Omemo2, OmemoProtocol::Legacy }) {
+            if (supportedProtocols.testFlag(protocol))
+                protocols.append(protocol);
+        }
+        result->pending = protocols.size();
+        if (protocols.isEmpty()) {
+            job->fail(EncryptionJob::Error::Unsupported, QStringLiteral("No OMEMO wire profile is available"));
+            return;
+        }
+        const QPointer<EncryptionJob> guarded(job);
+        for (const auto protocol : protocols) {
+            auto *child = start(protocol);
+            const auto done = [guarded, child, protocol, result]() {
+                const auto name = protocolName(protocol);
+                if (child->success()) {
+                    result->succeeded.append(name);
+                } else {
+                    if (result->error == EncryptionJob::Error::None)
+                        result->error = child->error();
+                    result->errors.insert(name, child->errorString());
+                }
+                child->deleteLater();
+                if (--result->pending || !guarded)
+                    return;
+                EncryptionMetadata metadata;
+                metadata.details.insert(QStringLiteral("successfulProfiles"), result->succeeded);
+                metadata.details.insert(QStringLiteral("profileErrors"), result->errors);
+                if (result->errors.isEmpty()) {
+                    guarded->complete(QByteArray(), metadata);
+                } else {
+                    QStringList messages;
+                    for (auto it = result->errors.cbegin(); it != result->errors.cend(); ++it)
+                        messages.append(it.key() + QStringLiteral(": ") + it.value().toString());
+                    guarded->fail(result->error, messages.join(QStringLiteral("; ")), metadata);
+                }
+            };
+            if (child->isFinished())
+                done();
+            else
+                QObject::connect(child, &EncryptionJob::finished, q, done);
+        }
+    }
+
     void publishPepItem(const QString &node, const PubSubItem &item, const PubSubOptions &options,
                         const std::function<void(bool, QString)> &callback)
     {
@@ -3377,35 +3430,46 @@ EncryptionJob *OmemoEncryption::setUp(const QString &deviceLabel)
     }
 
     QPointer<EncryptionJob> guarded(job);
-    auto                    publish = std::make_shared<std::function<void()>>();
-    *publish                        = [this, guarded]() {
+    const auto publish = [this, guarded]() {
         if (!guarded)
             return;
-        auto bundleJob = publishOwnBundle();
-        connect(bundleJob, &EncryptionJob::finished, this, [this, bundleJob, guarded]() {
-            if (!guarded)
-                return;
-            if (!bundleJob->success()) {
-                guarded->fail(bundleJob->error(), bundleJob->errorString());
+        d->runProfileJobs(guarded, [this](OmemoProtocol protocol) {
+            auto *profileJob = new EncryptionJob(this);
+            const QPointer<EncryptionJob> profileGuard(profileJob);
+            auto *bundleJob = publishOwnBundle(protocol);
+            const auto bundleDone = [this, bundleJob, profileGuard, protocol]() {
                 bundleJob->deleteLater();
-                return;
-            }
-            bundleJob->deleteLater();
-            auto deviceJob = publishOwnDevice();
-            connect(deviceJob, &EncryptionJob::finished, this, [deviceJob, guarded]() {
-                if (!guarded)
+                if (!profileGuard)
                     return;
-                if (deviceJob->success())
-                    guarded->complete(QByteArray());
+                if (!bundleJob->success()) {
+                    profileGuard->fail(bundleJob->error(), bundleJob->errorString());
+                    return;
+                }
+                auto *deviceJob = publishOwnDevice(protocol);
+                const auto deviceDone = [deviceJob, profileGuard]() {
+                    deviceJob->deleteLater();
+                    if (!profileGuard)
+                        return;
+                    if (deviceJob->success())
+                        profileGuard->complete(QByteArray());
+                    else
+                        profileGuard->fail(deviceJob->error(), deviceJob->errorString());
+                };
+                if (deviceJob->isFinished())
+                    deviceDone();
                 else
-                    guarded->fail(deviceJob->error(), deviceJob->errorString());
-                deviceJob->deleteLater();
-            });
+                    connect(deviceJob, &EncryptionJob::finished, this, deviceDone);
+            };
+            if (bundleJob->isFinished())
+                bundleDone();
+            else
+                connect(bundleJob, &EncryptionJob::finished, this, bundleDone);
+            return profileJob;
         });
     };
 
     if (!freshIdentity) {
-        (*publish)();
+        publish();
         return job;
     }
 
@@ -3427,7 +3491,7 @@ EncryptionJob *OmemoEncryption::setUp(const QString &deviceLabel)
                 collision = collision
                     || (existing != known.cend() && Private::protocolActive(*existing, OmemoProtocol::Legacy));
             if (!collision) {
-                (*publish)();
+                publish();
                 return;
             }
 
@@ -3551,7 +3615,8 @@ EncryptionJob *OmemoEncryption::publishOwnBundle(OmemoProtocol protocol)
         options.insert(QStringLiteral("pubsub#access_model"), { QStringLiteral("open") });
         options.insert(QStringLiteral("pubsub#max_items"), { QStringLiteral("max") });
     }
-    const QString    itemId = protocol == OmemoProtocol::Omemo2 ? QString::number(d->data.ownDevice->id) : QString();
+    const QString    itemId = protocol == OmemoProtocol::Omemo2 ? QString::number(d->data.ownDevice->id)
+                                                                : QStringLiteral("current");
     const PubSubItem item(itemId, document.documentElement());
     d->publishPepItem(protocolBundleNode(protocol, d->data.ownDevice->id), item, options,
                       [job, protocol](bool ok, const QString &publishError) {
@@ -3583,7 +3648,7 @@ EncryptionJob *OmemoEncryption::publishOwnDevice(OmemoProtocol protocol)
     PubSubOptions options;
     if (protocol == OmemoProtocol::Omemo2)
         options.insert(QStringLiteral("pubsub#access_model"), { QStringLiteral("open") });
-    const QString    itemId = protocol == OmemoProtocol::Omemo2 ? QStringLiteral("current") : QString();
+    const QString    itemId = QStringLiteral("current");
     const PubSubItem item(itemId, document.documentElement());
     d->publishPepItem(
         protocolDevicesNode(protocol), item, options, [this, job, protocol](bool ok, const QString &publishError) {
@@ -3602,55 +3667,15 @@ EncryptionJob *OmemoEncryption::publishOwnDevice(OmemoProtocol protocol)
 
 EncryptionJob *OmemoEncryption::publishOwnBundle()
 {
-    auto job    = new EncryptionJob(this);
-    auto modern = publishOwnBundle(OmemoProtocol::Omemo2);
-    connect(modern, &EncryptionJob::finished, this, [this, job, modern]() {
-        if (!modern->success()) {
-            job->fail(modern->error(), modern->errorString());
-            modern->deleteLater();
-            return;
-        }
-        modern->deleteLater();
-        if (!d->supportedProtocols.testFlag(OmemoProtocol::Legacy)) {
-            job->complete(QByteArray());
-            return;
-        }
-        auto legacy = publishOwnBundle(OmemoProtocol::Legacy);
-        connect(legacy, &EncryptionJob::finished, this, [job, legacy]() {
-            if (legacy->success())
-                job->complete(QByteArray());
-            else
-                job->fail(legacy->error(), legacy->errorString());
-            legacy->deleteLater();
-        });
-    });
+    auto *job = new EncryptionJob(this);
+    d->runProfileJobs(job, [this](OmemoProtocol protocol) { return publishOwnBundle(protocol); });
     return job;
 }
 
 EncryptionJob *OmemoEncryption::publishOwnDevice()
 {
-    auto job    = new EncryptionJob(this);
-    auto modern = publishOwnDevice(OmemoProtocol::Omemo2);
-    connect(modern, &EncryptionJob::finished, this, [this, job, modern]() {
-        if (!modern->success()) {
-            job->fail(modern->error(), modern->errorString());
-            modern->deleteLater();
-            return;
-        }
-        modern->deleteLater();
-        if (!d->supportedProtocols.testFlag(OmemoProtocol::Legacy)) {
-            job->complete(QByteArray());
-            return;
-        }
-        auto legacy = publishOwnDevice(OmemoProtocol::Legacy);
-        connect(legacy, &EncryptionJob::finished, this, [job, legacy]() {
-            if (legacy->success())
-                job->complete(QByteArray());
-            else
-                job->fail(legacy->error(), legacy->errorString());
-            legacy->deleteLater();
-        });
-    });
+    auto *job = new EncryptionJob(this);
+    d->runProfileJobs(job, [this](OmemoProtocol protocol) { return publishOwnDevice(protocol); });
     return job;
 }
 

@@ -116,6 +116,8 @@ QMap<QString, QMap<QString, QMap<QString, QDomElement>>> pep;
 QDomDocument                                             pepDocument;
 // Like a server whose node keeps one item or that ignores the requested item ids.
 bool pepIgnoresItemIds = false;
+// Reject publication and configuration of selected nodes (e.g. old PEP servers).
+std::function<bool(const QString &node)> rejectPepWrite;
 
 QDomElement reply(const QDomElement &iq, const QString &type)
 {
@@ -150,6 +152,8 @@ QDomElement serve(const QDomElement &iq, const Jid &sender)
         const auto publish = pubsub.firstChildElement(QStringLiteral("publish"));
         if (!publish.isNull() && owner == sender.bare()) {
             const auto node = publish.attribute(QStringLiteral("node"));
+            if (rejectPepWrite && rejectPepWrite(node))
+                return error(iq, QStringLiteral("resource-constraint"));
             const auto item = publish.firstChildElement(QStringLiteral("item"));
             auto       id   = item.attribute(QStringLiteral("id"));
             if (id.isEmpty())
@@ -199,8 +203,12 @@ QDomElement serve(const QDomElement &iq, const Jid &sender)
         result.appendChild(ps);
         return result;
     }
-    if (type == QLatin1String("set") && pubsub.namespaceURI() == PubSubNs + QStringLiteral("#owner"))
+    if (type == QLatin1String("set") && pubsub.namespaceURI() == PubSubNs + QStringLiteral("#owner")) {
+        const auto node = pubsub.firstChildElement(QStringLiteral("configure")).attribute(QStringLiteral("node"));
+        if (rejectPepWrite && rejectPepWrite(node))
+            return error(iq, QStringLiteral("resource-constraint"));
         return reply(iq, QStringLiteral("result")); // node configuration
+    }
     if (type == QLatin1String("result") || type == QLatin1String("error"))
         return {};
     return error(iq, QStringLiteral("service-unavailable"));

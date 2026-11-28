@@ -34,6 +34,38 @@ int main(int argc, char **argv)
         pep.clear();
         return 0;
     }
+    if (alice.omemo->supportedProtocols().testFlag(OmemoProtocol::Legacy)) {
+        for (const auto failedProtocol : { OmemoProtocol::Omemo2, OmemoProtocol::Legacy }) {
+            Endpoint device(failedProtocol == OmemoProtocol::Omemo2 ? QStringLiteral("legacy-only-pep")
+                                                                    : QStringLiteral("modern-only-pep"));
+            const auto failedModern = failedProtocol == OmemoProtocol::Omemo2;
+            rejectPepWrite = [failedModern](const QString &node) {
+                return failedModern ? node == OmemoEncryption::bundlesNode()
+                                    : node.startsWith(OmemoEncryption::legacyNamespaceUri() + QStringLiteral(".bundles:"));
+            };
+            auto *setup = wait(device.omemo->setUp(), device, alice);
+            const auto owner = device.jid.bare();
+            const auto id = device.omemo->ownDeviceId();
+            const auto legacyBundle = OmemoEncryption::legacyBundleNode(id);
+            const auto modern = pep.value(owner).value(OmemoEncryption::bundlesNode()).contains(QString::number(id));
+            const auto legacy = pep.value(owner).value(legacyBundle).contains(QStringLiteral("current"));
+            check(!setup->success() && device.omemo->isReady(), "Partial setup must preserve local identity");
+            check(modern == !failedModern && legacy == failedModern, "One failed bundle blocked the other profile");
+            check(pep.value(owner).contains(OmemoEncryption::devicesNode()) == !failedModern
+                      && pep.value(owner).contains(OmemoEncryption::legacyDevicesNode()) == failedModern,
+                  "A failed bundle was advertised, or the working profile was not announced");
+            check(setup->metadata().details.value(QStringLiteral("successfulProfiles")).toStringList().size() == 1
+                      && setup->metadata().details.value(QStringLiteral("profileErrors")).toMap().size() == 1,
+                  "Partial publication result was lost");
+            auto *republish = wait(device.omemo->publishOwnBundle(), device, alice);
+            check(!republish->success()
+                      && republish->metadata().details.value(QStringLiteral("successfulProfiles")).toStringList().size() == 1,
+                  "Bundle replenishment did not attempt both profiles independently");
+            rejectPepWrite = {};
+            auto *retry = wait(device.omemo->setUp(), device, alice);
+            check(retry->success() && device.omemo->ownDeviceId() == id, "Publication retry changed local identity");
+        }
+    }
     const auto bobId   = bob.omemo->ownDeviceId();
     const auto bundles = OmemoEncryption::bundlesNode();
     const auto bobJid  = bob.jid.bare();
