@@ -4128,7 +4128,7 @@ EncryptionMethod::Availability OmemoEncryption::availability(const Jid &peer) co
     return (d->knownProtocolsFor(peer.bare()) & ready) ? Availability::Available : Availability::Unknown;
 }
 
-QString OmemoEncryption::messageSendError(const Jid &peer) const
+QString OmemoEncryption::checkMessageSend(const Jid &peer) const
 {
     const auto ready = readyProtocols();
     if (!ready)

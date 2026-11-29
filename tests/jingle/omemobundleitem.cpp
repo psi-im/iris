@@ -470,9 +470,9 @@ void exerciseUnansweredModernPublication(Endpoint &peer)
     Endpoint device(QStringLiteral("unanswered-modern"));
     auto *manager = device.client.encryptionManager();
     const auto method = device.omemo->id();
-    check(!manager->messageSendError(method, peer.jid).isEmpty(), "Uninitialized profile passed message preflight");
-    check(manager->messageSendError({}, peer.jid).isEmpty(), "Plaintext send was rejected");
-    check(!manager->messageSendError(QStringLiteral("missing-method"), peer.jid).isEmpty(),
+    check(!manager->checkMessageSend(method, peer.jid).isEmpty(), "Uninitialized profile passed message preflight");
+    check(manager->checkMessageSend({}, peer.jid).isEmpty(), "Plaintext send was rejected");
+    check(!manager->checkMessageSend(QStringLiteral("missing-method"), peer.jid).isEmpty(),
           "Missing encryption method passed preflight");
     const auto owner = device.jid.bare();
     accountPepFeatures[owner] = FullPepFeatures;
@@ -530,7 +530,7 @@ void exerciseUnansweredModernPublication(Endpoint &peer)
     check(read->success() && read->stanza().firstChildElement(QStringLiteral("body")).text() == body.text(),
           "Peer could not decrypt the Legacy message");
 
-    check(manager->messageSendError(method, peer.jid).isEmpty(), "Ready Legacy peer failed message preflight");
+    check(manager->checkMessageSend(method, peer.jid).isEmpty(), "Ready Legacy peer failed message preflight");
     DiscoItem modernOnly;
     modernOnly.setJid(peer.jid);
     modernOnly.setNode(QStringLiteral("urn:iris:test:modern-only-preflight"));
@@ -538,9 +538,9 @@ void exerciseUnansweredModernPublication(Endpoint &peer)
     const CapsSpec modernCaps(modernOnly);
     CapsRegistry::instance()->registerCaps(modernCaps, modernOnly);
     device.client.capsManager()->updateCaps(peer.jid, modernCaps);
-    check(!manager->messageSendError(method, peer.jid).isEmpty(),
+    check(!manager->checkMessageSend(method, peer.jid).isEmpty(),
           "A modern-only peer passed preflight while the modern profile was not ready");
-    check(manager->messageSendError(method, Jid(peer.jid.bare())).isEmpty(),
+    check(manager->checkMessageSend(method, Jid(peer.jid.bare())).isEmpty(),
           "Unknown resource caps prevented trying a ready profile");
     device.client.capsManager()->updateCaps(peer.jid, caps);
 
