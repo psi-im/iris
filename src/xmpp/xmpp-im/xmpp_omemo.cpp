@@ -3952,7 +3952,12 @@ public:
                         || !d->data.ownDevice->registeredProtocols.testFlag(OmemoProtocol::Omemo2)
                         || !d->serverSupportsPublication(OmemoProtocol::Omemo2))
                         return;
-                    auto ack = method->sendEmptyMessage(sender.bare(), senderDevice);
+                    // Keep the authenticated message source's resource when
+                    // available. Bare-JID routing may deliver a single-device
+                    // acknowledgement to unrelated resources (even ourselves
+                    // for a sent Carbon from a sibling device). For MUC the
+                    // verified real sender is bare; never use the occupant JID.
+                    auto ack = method->sendEmptyMessage(sender, senderDevice);
                     if (!ack->success())
                         emit method->warning(
                             QStringLiteral("OMEMO key-exchange acknowledgement failed: %1").arg(ack->errorString()));

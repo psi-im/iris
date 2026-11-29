@@ -112,6 +112,12 @@ public:
                     require(!stanza.firstChildElement(QStringLiteral("no-copy")).isNull()
                                 && !stanza.firstChildElement(QStringLiteral("private")).isNull(),
                             QStringLiteral("Device-specific OMEMO protocol message permits Carbons"));
+                    const auto target = stanza.attribute(QStringLiteral("to"));
+                    const auto header = encrypted.firstChildElement(QStringLiteral("header"));
+                    qInfo().noquote() << "OMEMO_CONTROL" << jid.full() << target
+                                      << "sid=" << header.attribute(QStringLiteral("sid"));
+                    controlTargets.append(target);
+                    emit changed();
                 }
             }
             if (stanza.tagName() != QLatin1String("iq"))
@@ -247,6 +253,14 @@ public:
                 QStringLiteral("Incorrect Carbon direction: ") + id);
     }
 
+    void expectControlTo(const Endpoint &recipient)
+    {
+        await(this, &Endpoint::changed, [this] { return !controlTargets.isEmpty(); },
+              jid.full() + QStringLiteral(" OMEMO acknowledgement"));
+        require(controlTargets.first() == recipient.jid.full(),
+                QStringLiteral("Acknowledgement lost source resource: ") + controlTargets.first());
+    }
+
     void dumpPep(const QString &phase)
     {
         for (auto i = pepRequests.cbegin(); i != pepRequests.cend(); ++i)
@@ -271,6 +285,7 @@ private:
     bool ready_ = false;
     QHash<QString, QPointer<EncryptedSession>> sessions;
     QMap<QString, int> pepRequests;
+    QStringList controlTargets;
 };
 
 void replayArchive(Endpoint &phone, const Endpoint &bob, const QString &first, const QString &second)
@@ -339,6 +354,12 @@ int main(int argc, char **argv)
     desktop.send(bob, profile, first);
     bob.expect(first, false);
     phone.expect(first, true);
+    if (protocol == OmemoProtocol::Omemo2) {
+        // Both recipients established a session with Alice's desktop. The
+        // sibling phone's ACK must not be routed back to itself.
+        phone.expectControlTo(desktop);
+        bob.expectControlTo(desktop);
+    }
     desktop.dumpPep(QStringLiteral("first-send"));
     phone.carbons(false);
     desktop.send(bob, profile, second);
