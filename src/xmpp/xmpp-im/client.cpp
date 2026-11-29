@@ -742,6 +742,13 @@ bool Client::distributeEncryptedCarbon(const QDomElement &x)
     auto              finish   = [this, job, methodId, original, peer]() {
         d->pendingIncomingDecryptionJobs.remove(job);
         if (!job->success()) {
+            // An OMEMO message may have arrived earlier via live delivery,
+            // another carbon or MAM. Never deliver its fallback on replay.
+            if (methodId == QLatin1String("omemo")
+                && job->metadata().details.value(QStringLiteral("signalError")).toInt() == -1001) {
+                job->deleteLater();
+                return;
+            }
             debug(
                 QStringLiteral("Client: %1 forwarded carbon decryption failed: %2").arg(methodId, job->errorString()));
             emit stanzaDecryptionFailed(methodId, peer, job->error(), job->errorString(), job->metadata());

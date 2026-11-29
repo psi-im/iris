@@ -26,6 +26,7 @@
 #include <QDomDocument>
 #include <QHash>
 #include <QIODevice>
+#include <QLoggingCategory>
 #include <QPointer>
 #include <QSet>
 
@@ -51,6 +52,8 @@ extern "C" {
 
 namespace XMPP {
 namespace {
+    Q_LOGGING_CATEGORY(signalLogCategory, "iris.omemo.signal")
+
     using JobError        = EncryptionJob::Error;
     using PepResult       = std::function<void(JobError, const QString &)>;
     using StanzaCondition = Stanza::Error::ErrorCond;
@@ -870,12 +873,12 @@ public:
 
     static void lockSignal(void *userData) { self(userData)->signalMutex.lock(); }
     static void unlockSignal(void *userData) { self(userData)->signalMutex.unlock(); }
-    static void signalLog(int level, const char *message, size_t length, void *userData)
+    static void signalLog(int level, const char *message, size_t length, void *)
     {
-        if (level <= SG_LOG_WARNING) {
-            emit self(userData)->q->warning(
-                QStringLiteral("libomemo-c: %1").arg(QString::fromUtf8(message, static_cast<qsizetype>(length))));
-        }
+        // Backend diagnostics are not user-facing encryption failures.
+        // The operation's structured result is reported by EncryptionJob.
+        if (level <= SG_LOG_WARNING)
+            qCWarning(signalLogCategory).noquote() << QString::fromUtf8(message, static_cast<qsizetype>(length));
     }
 
     static int loadSession(signal_buffer **record, signal_buffer **userRecord, const signal_protocol_address *address,
