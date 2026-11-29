@@ -2,6 +2,7 @@
 // Real OMEMO ciphertext through the MAM task and archive replay session.
 #include "../omemo/fixture.h"
 #include <iris/xmpp_carbons.h>
+#include <iris/xmpp_forwarding.h>
 #include <iris/xmpp_mamtask.h>
 #include <iris/xmpp_message.h>
 #include <iris/xmpp_xmlcommon.h>
