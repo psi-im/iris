@@ -2360,7 +2360,10 @@ public:
         const auto finish = [this, node, done](PubSubPublishTask *task) {
             if (pubSubError(task, "precondition-not-met"))
                 configuredNodes.remove(node);
-            done(pepTaskError(task), task->statusString());
+            const auto error = pepTaskError(task);
+            done(error, error == JobError::None
+                            ? QString()
+                            : QStringLiteral("PEP publication of %1 failed: %2").arg(node, task->statusString()));
         };
         if (options.isEmpty()) {
             send({}, finish);
