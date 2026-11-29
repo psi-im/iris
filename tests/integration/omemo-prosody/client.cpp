@@ -20,6 +20,7 @@
 #include <QDomDocument>
 #include <QEventLoop>
 #include <QHash>
+#include <QMap>
 #include <QPointer>
 #include <QTimer>
 #include <functional>
@@ -249,8 +250,10 @@ void replayArchive(Endpoint &phone, const Endpoint &bob, const QString &first, c
     MAMTask task(phone.client.rootTask());
     task.setArchiveFeatures(phone.client.serverInfoManager()->accountFeatures());
     task.get(bob.jid.withResource({}), QDateTime(), QDateTime(), false, 40, 40, false, false);
+    bool finished = false;
+    QObject::connect(&task, &Task::finished, &task, [&] { finished = true; });
     task.go();
-    await(&task, &Task::finished, [&] { return task.isFinished(); }, QStringLiteral("MAM query"));
+    await(&task, &Task::finished, [&] { return finished; }, QStringLiteral("MAM query"));
     require(task.success(), QStringLiteral("Prosody MAM failed: ") + task.statusString());
     QHash<QString, QDomElement> entries;
     for (const auto &result : task.archive()) {
