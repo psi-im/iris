@@ -1,0 +1,98 @@
+name: OMEMO Prosody integration
+
+on:
+  push:
+    branches: [master, ai/omemo-prosody-integration]
+    paths:
+      - 'src/xmpp/**'
+      - 'tests/integration/omemo-prosody/**'
+      - '.github/workflows/omemo-prosody.yml'
+      - '.github/actions/load-dependencies/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'dependencies.lock.json'
+  pull_request:
+    paths:
+      - 'src/xmpp/**'
+      - 'tests/integration/omemo-prosody/**'
+      - '.github/workflows/omemo-prosody.yml'
+      - '.github/actions/load-dependencies/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'dependencies.lock.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iris-omemo-prosody-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live-omemo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [omemo2, legacy]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install build and Prosody dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build qt6-base-dev libssl-dev zlib1g-dev libomemo-c-dev prosody
+          sudo systemctl stop prosody.service 2>/dev/null || true
+          sudo service prosody stop 2>/dev/null || true
+      - uses: ./.github/actions/load-dependencies
+        with:
+          qca-asset: qca3-deb-ubuntu-24.04.zip
+          install-mode: apt
+          qca-directory: qca-release
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: omemo-prosody-qt6
+          max-size: 500M
+      - name: Build integration client
+        run: |
+          cmake -S tests/integration/omemo-prosody -B build-omemo-prosody -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          cmake --build build-omemo-prosody --target iris_omemo_prosody_client --parallel 4
+      - name: Start isolated Prosody
+        run: |
+          set -euo pipefail
+          export PROSODY_DATA_DIR="$RUNNER_TEMP/prosody-data"
+          export PROSODY_PID_FILE="$RUNNER_TEMP/prosody.pid"
+          mkdir -p "$PROSODY_DATA_DIR"
+          cfg="$GITHUB_WORKSPACE/tests/integration/omemo-prosody/prosody.cfg.lua"
+          prosodyctl --config "$cfg" check config
+          prosodyctl --config "$cfg" register alice localhost ci-alice
+          prosodyctl --config "$cfg" register bob localhost ci-bob
+          prosody -F --config "$cfg" >"$RUNNER_TEMP/prosody-omemo.log" 2>&1 &
+          echo $! >"$RUNNER_TEMP/prosody-omemo.pid"
+          for i in $(seq 1 100); do
+            if (echo > /dev/tcp/127.0.0.1/5222) 2>/dev/null; then exit 0; fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/prosody-omemo.pid")" 2>/dev/null; then break; fi
+            sleep 0.1
+          done
+          cat "$RUNNER_TEMP/prosody-omemo.log"
+          exit 1
+      - name: Test real PEP, Carbons and archive replay
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          timeout 180s build-omemo-prosody/iris_omemo_prosody_client "$PROFILE" 2>&1 | tee "$RUNNER_TEMP/omemo-client.log"
+          grep -F "LIVE_OMEMO_RESULT=success $PROFILE" "$RUNNER_TEMP/omemo-client.log"
+      - name: Show server diagnostics and stop Prosody
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/prosody-omemo.pid" ]]; then
+            kill "$(cat "$RUNNER_TEMP/prosody-omemo.pid")" 2>/dev/null || true
+          fi
+          if [[ -f "$RUNNER_TEMP/prosody-omemo.log" ]]; then
+            tail -n 300 "$RUNNER_TEMP/prosody-omemo.log"
+          fi
