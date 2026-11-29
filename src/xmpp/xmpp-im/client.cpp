@@ -405,6 +405,11 @@ QString Client::groupChatNick(const QString &host, const QString &room) const
     return d->mucManager->nick(host, room);
 }
 
+QDomDocument Client::archivedGroupchatEcho(const QDomElement &stanza, const QString &archiveId) const
+{
+    return d->mucManager->archivedEcho(stanza, archiveId);
+}
+
 /*void Client::start()
 {
     if(d->stream->old()) {
@@ -615,8 +620,19 @@ void Client::distribute(const QDomElement &x)
                                                   : Message::DecryptionFailure::Failed);
                   emit messageReceived(failed);
               };
-        // Reconcile live reflected messages only, not historical deliveries.
-        if (!archiveReplay && method->id() == QLatin1String("omemo") && groupchat) {
+        if (groupchat && method->id() == QLatin1String("omemo") && archiveReplay) {
+            const auto confirmed = archivedGroupchatEcho(x);
+            if (!confirmed.isNull()) {
+                EncryptionMetadata metadata;
+                metadata.methodId = method->id();
+                metadata.sender   = jid().bare();
+                metadata.details.insert(QStringLiteral("archiveReplay"), true);
+                metadata.details.insert(QStringLiteral("localMucEcho"), true);
+                distributeDecrypted(confirmed.documentElement(), &metadata);
+                return;
+            }
+        }
+        if (groupchat && method->id() == QLatin1String("omemo") && !archiveReplay) {
             auto echo = d->mucManager->resolveEncryptedEcho(x, method->id());
             switch (echo.disposition) {
             case MucManager::EchoDisposition::Delivered:
@@ -890,7 +906,9 @@ EncryptionJob *Client::sendEncrypted(const QDomElement &stanza, EncryptedSession
     }
     auto finish = [this, job, original, methodId]() {
         if (job->success()) {
-            d->mucManager->rememberEncryptedEcho(original.documentElement(), methodId);
+            d->mucManager->rememberEncryptedEcho(
+                original.documentElement(), methodId,
+                job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString());
             send(job->stanza());
         } else {
             debug(QStringLiteral("Client: outgoing stanza encryption failed: %1").arg(job->errorString()));

@@ -6,6 +6,21 @@
 #include <iris/xmpp_xmlcommon.h>
 
 namespace {
+void checkCiphertextFingerprint()
+{
+    QDomDocument message;
+    check(XMLHelper::parseDocument(
+              message,
+              QStringLiteral(
+                  "<message xmlns='jabber:client' id='server-id'><o:encrypted xmlns:o='urn:xmpp:omemo:2'>"
+                  "<o:header sid='19'><o:keys jid='bob@example.test'><o:key rid='7' kex='true'>\n  YWJj\n</o:key>"
+                  "</o:keys></o:header><o:payload>ZGVm</o:payload></o:encrypted></message>")),
+          "Cannot parse the ciphertext fingerprint fixture");
+    check(OmemoEncryption::ciphertextFingerprint(message.documentElement())
+              == QLatin1String("1810a4b51554e67a948c63e29ab276a5d095150ca1e472ced5ea09485cfbfd6f"),
+          "OMEMO ciphertext fingerprint changed across serialization or Qt versions");
+}
+
 QDomDocument encrypt(Endpoint &sender, Endpoint &recipient, const QString &profile, const QString &id,
                      const QString &body)
 {
@@ -170,7 +185,8 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QCA::Initializer qca;
-    OmemoProtocols   supported;
+    checkCiphertextFingerprint();
+    OmemoProtocols supported;
     {
         Endpoint probe(QStringLiteral("probe"));
         supported = probe.omemo->supportedProtocols();

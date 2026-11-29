@@ -287,9 +287,22 @@ auto metadata = *encryptionMetadata();
 client->replyEncrypted(reply, metadata);
 ```
 
+Successful message encryption and direct message decryption provide
+`omemoCiphertextFingerprint` in their encryption metadata.
+`OmemoEncryption::ciphertextFingerprint()` computes
+the same value from an archived encrypted element even if the outer stanza ID
+or addresses differ. The application can use the value to find its existing
+plaintext within the same conversation before attempting archive decryption.
+
 MUC encryption uses OMEMO 2 with SCE. `EncryptionContext::recipients` must
 contain the real bare JIDs whose devices are intended recipients. The
 stanza's `to` may remain the room JID.
+
+The MUC manager keeps its most recent confirmed self echoes in memory for the
+XMPP session, including across a room leave and rejoin. A historical copy must
+match the room, original occupant, ciphertext fingerprint and any known room
+archive ID. The same lookup serves join history and application MAM replay.
+Messages carrying `no-store` are released after live reflection.
 
 ## Protocol lifecycle handled by Iris
 

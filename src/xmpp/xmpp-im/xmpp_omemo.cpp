@@ -20,9 +20,12 @@
 
 #include <QtCrypto>
 
+#include <QCryptographicHash>
+#include <QDataStream>
 #include <QDateTime>
 #include <QDomDocument>
 #include <QHash>
+#include <QIODevice>
 #include <QPointer>
 #include <QSet>
 
@@ -348,6 +351,42 @@ namespace {
         if (!element.isNull())
             return EncryptedElement { OmemoProtocol::Legacy, element };
         return std::nullopt;
+    }
+
+    bool appendCiphertextElement(QDataStream &data, const QDomElement &element, int depth)
+    {
+        // encrypted/header/keys/key is the deepest OMEMO 2 path. Do not
+        // recurse into arbitrarily nested input from an archived stanza.
+        if (depth > 3)
+            return false;
+        QMap<QPair<QString, QString>, QString> attributes;
+        const auto                             map = element.attributes();
+        for (int i = 0; i < map.size(); ++i) {
+            const auto attr = map.item(i).toAttr();
+            if (attr.name() == QLatin1String("xmlns") || attr.prefix() == QLatin1String("xmlns"))
+                continue;
+            const auto ns   = attr.namespaceURI();
+            const auto name = attr.localName().isEmpty() ? attr.name() : attr.localName();
+            attributes.insert({ ns.isEmpty() ? QStringLiteral("") : ns, name }, attr.value());
+        }
+        // QDataStream container iteration differs between Qt 5 and Qt 6.
+        data << element.namespaceURI() << localName(element) << quint32(attributes.size());
+        for (auto it = attributes.cbegin(); it != attributes.cend(); ++it)
+            data << it.key().first << it.key().second << it.value();
+        QString text;
+        for (auto child = element.firstChild(); !child.isNull(); child = child.nextSibling()) {
+            if (child.isElement()) {
+                data << true;
+                if (!appendCiphertextElement(data, child.toElement(), depth + 1))
+                    return false;
+            } else if (child.isText() || child.isCDATASection()) {
+                text.append(child.nodeValue());
+            }
+        }
+        // XML formatting and whitespace in base64 do not change the ciphertext.
+        text = text.simplified().remove(QLatin1Char(' '));
+        data << false << (text.isEmpty() ? QStringLiteral("") : text);
+        return true;
     }
 
     EncryptionJob::Error signalErrorToJob(int error)
@@ -3595,6 +3634,9 @@ public:
                             metadata.details.insert(QLatin1String(TransportIvDetail), legacyIv);
                         }
                         metadata.details.insert(QLatin1String(OmemoProtocolOption), protocolName(protocol));
+                        if (localName(outer) == QLatin1String("message"))
+                            metadata.details.insert(QStringLiteral("omemoCiphertextFingerprint"),
+                                                    OmemoEncryption::ciphertextFingerprint(outer));
                         if (!omittedRecipients.isEmpty())
                             metadata.details.insert(QStringLiteral("uncoveredRecipients"), omittedRecipients);
                         guardedJob->complete(outer, metadata);
@@ -3885,6 +3927,9 @@ public:
                                 static_cast<int>(d->trustLevel(sender.bare(), wireIdentity)));
         metadata.details.insert(QStringLiteral("empty"), protocolOnly);
         metadata.details.insert(QStringLiteral("ratchetCounter"), messageCounter);
+        if (localName(xml) == QLatin1String("message") && !isMuc)
+            metadata.details.insert(QStringLiteral("omemoCiphertextFingerprint"),
+                                    OmemoEncryption::ciphertextFingerprint(xml));
         job->complete(restoredStanza, metadata);
 
         if (protocol == OmemoProtocol::Omemo2) {
@@ -3920,6 +3965,19 @@ QString OmemoEncryption::legacyDevicesNode() { return QString::fromLatin1(Legacy
 QString OmemoEncryption::legacyBundleNode(uint32_t deviceId)
 {
     return protocolBundleNode(OmemoProtocol::Legacy, deviceId);
+}
+
+QString OmemoEncryption::ciphertextFingerprint(const QDomElement &message)
+{
+    const auto encrypted = findOmemoElement(message);
+    if (!encrypted)
+        return {};
+    QByteArray  serialized;
+    QDataStream data(&serialized, QIODevice::WriteOnly);
+    data.setVersion(QDataStream::Qt_5_0);
+    if (!appendCiphertextElement(data, encrypted->element, 0))
+        return {};
+    return QString::fromLatin1(QCryptographicHash::hash(serialized, QCryptographicHash::Sha256).toHex());
 }
 
 OmemoEncryption::OmemoEncryption(Client *client, OmemoStorage *storage, EncryptionTrustStorage *trustStorage,

@@ -73,6 +73,9 @@ public:
     static QString legacyDevicesNode();
     static QString legacyBundleNode(uint32_t deviceId);
 
+    /** Identifies the ciphertext independently of its stanza envelope. */
+    static QString ciphertextFingerprint(const QDomElement &message);
+
     QString               id() const override;
     QString               name() const override;
     Capabilities          capabilities() const override;

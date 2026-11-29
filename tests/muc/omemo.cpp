@@ -269,12 +269,14 @@ void exerciseMucSelfEcho(Endpoint &alice, Endpoint &bob)
     QString receivedBody;
     QString receivedArchiveId;
     bool    wasEncrypted = false;
+    bool    spooled      = false;
     QObject::connect(&alice.client, &Client::messageReceived, &alice.client, [&](const Message &m) {
         if (m.type() == Message::Type::Groupchat) {
             ++ownMessages;
             receivedBody      = m.body();
             receivedArchiveId = m.stanzaId(room).id;
             wasEncrypted      = m.wasEncrypted();
+            spooled           = m.spooled();
         }
     });
 
@@ -310,6 +312,15 @@ void exerciseMucSelfEcho(Endpoint &alice, Endpoint &bob)
     archiveId.setAttribute(QStringLiteral("id"), QStringLiteral("room-archive-id"));
     stanza.appendChild(archiveId);
 
+    QDomDocument history;
+    auto         replay = history.importNode(stanza, true).toElement();
+    history.appendChild(replay);
+    auto delay = history.createElementNS(QStringLiteral("urn:xmpp:delay"), QStringLiteral("delay"));
+    delay.setAttribute(QStringLiteral("from"), room.bare());
+    delay.setAttribute(QStringLiteral("stamp"), QStringLiteral("2026-10-18T10:00:01Z"));
+    replay.appendChild(delay);
+    replay.appendChild(history.importNode(x, true));
+
     // A different occupant with the same ID must not consume the echo.
     QDomDocument foreign;
     auto         other = foreign.importNode(stanza, true).toElement();
@@ -340,6 +351,31 @@ void exerciseMucSelfEcho(Endpoint &alice, Endpoint &bob)
     alice.stream.inject(stanza);
     check(ownMessages == 1 && decryptionFailures == failuresBeforeEcho,
           "A duplicate OMEMO MUC self echo was shown or reported as a decryption error");
+
+    // A room rejoin can deliver our own ciphertext as join history even
+    // when the application has no persistent room history.
+    alice.client.groupChatLeave(room.domain(), room.node());
+    presence.setAttribute(QStringLiteral("type"), QStringLiteral("unavailable"));
+    alice.stream.inject(presence);
+    check(alice.client.groupChatJoin(room.domain(), room.node(), nick), "Could not rejoin test MUC");
+    presence.removeAttribute(QStringLiteral("type"));
+    alice.stream.inject(presence);
+    const auto encryption = replay.firstChildElement(QStringLiteral("encryption"));
+    replay.removeChild(encryption); // Join history can omit the EME marker.
+    alice.stream.inject(replay);
+    check(ownMessages == 2 && receivedBody == outgoing.body() && wasEncrypted && spooled
+              && decryptionFailures == failuresBeforeEcho,
+          "Join history did not restore the confirmed OMEMO MUC self echo");
+    replay.removeChild(replay.firstChildElement(QStringLiteral("stanza-id")));
+    replay.removeAttribute(QStringLiteral("to"));
+    const auto archived = alice.client.archivedGroupchatEcho(replay, QStringLiteral("room-archive-id"));
+    check(archived.documentElement().firstChildElement(QStringLiteral("body")).text() == outgoing.body(),
+          "MAM did not restore the confirmed OMEMO MUC self echo without a forwarded stanza ID");
+    check(alice.client.archivedGroupchatEcho(replay, QStringLiteral("different-room-id")).isNull(),
+          "An unrelated archive result reused a confirmed OMEMO MUC self echo");
+    stanza.removeChild(archiveId);
+    check(alice.client.archivedGroupchatEcho(stanza, QStringLiteral("room-archive-id")).isNull(),
+          "Changed ciphertext reused a confirmed OMEMO MUC self echo");
     onStanza = {};
     qInfo("OMEMO 2 MUC self echo reconciliation passed");
 }
