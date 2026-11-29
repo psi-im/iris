@@ -352,6 +352,23 @@ EncryptionMethod::Availability EncryptionManager::availability(const QString &me
     return entry ? entry->availability(peer) : EncryptionMethod::Availability::Unavailable;
 }
 
+EncryptionManager::NotificationPolicy EncryptionManager::notificationPolicy(const QString &methodId,
+                                                                            Notification notification) const
+{
+    if (methodId.isEmpty())
+        return NotificationPolicy::Plaintext;
+    const auto *entry = method(methodId);
+    // An unknown method must not authorize a plaintext protocol reply.
+    if (!entry)
+        return NotificationPolicy::Encrypt;
+    const auto caps = entry->capabilities();
+    if (notification == Notification::DeliveryReceipt && caps.testFlag(EncryptionMethod::PlaintextDeliveryReceipts))
+        return NotificationPolicy::Plaintext;
+    if (caps.testFlag(EncryptionMethod::TextBodyOnly))
+        return NotificationPolicy::Suppress;
+    return NotificationPolicy::Encrypt;
+}
+
 EncryptionManager::MethodsMap EncryptionManager::methods(EncryptionMethod::Capabilities caps) const
 {
     MethodsMap ret;
