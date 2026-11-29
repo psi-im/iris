@@ -3070,7 +3070,13 @@ namespace XMPP { namespace Jingle {
         d->withdrawnContentAdds.remove(ContentKey { content->contentName(), d->role });
         d->addAndInitContent(d->role, content);
         const ContentKey key { content->contentName(), content->creator() };
-        if (d->state == State::Active && content->isLocal()
+        // Preserve the existing independent-content path for applications
+        // that do not opt into content-add recovery (e.g. file transfer).
+        // Retryable shared-transport offers must instead wait and derive
+        // their BUNDLE proposal from the next committed topology.
+        if (d->state == State::Active && content->isLocal() && content->retriesContentAdd()
+            && content->allowsSharedTransport() && d->groupingAllowed && d->automaticGroupingEnabled
+            && !d->localGroupingsExplicit && !d->negotiatedGroups.isEmpty()
             && (d->waitingAck || d->incomingGroupExtension || d->outgoingGroupExtension)) {
             d->deferredContentAdds.insert(key, false);
             d->planStep();
