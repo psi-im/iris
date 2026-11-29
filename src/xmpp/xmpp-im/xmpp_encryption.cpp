@@ -271,6 +271,8 @@ EncryptionMethod::~EncryptionMethod() = default;
 
 EncryptionMethod::Availability EncryptionMethod::availability(const Jid &) const { return Availability::Available; }
 
+QString EncryptionMethod::messageSendError(const Jid &) const { return {}; }
+
 EncryptionJob *EncryptionMethod::prepareDecryptionRecovery(const EncryptionMetadata &) { return unsupportedJob(this); }
 
 EncryptionJob *EncryptionMethod::recoverDecryption(const EncryptionMetadata &) { return unsupportedJob(this); }
@@ -350,6 +352,14 @@ EncryptionMethod::Availability EncryptionManager::availability(const QString &me
 {
     auto *entry = method(methodId);
     return entry ? entry->availability(peer) : EncryptionMethod::Availability::Unavailable;
+}
+
+QString EncryptionManager::messageSendError(const QString &methodId, const Jid &peer) const
+{
+    if (methodId.isEmpty())
+        return {};
+    const auto *entry = method(methodId);
+    return entry ? entry->messageSendError(peer) : tr("The selected encryption method is unavailable.");
 }
 
 EncryptionManager::NotificationPolicy EncryptionManager::notificationPolicy(const QString &methodId,

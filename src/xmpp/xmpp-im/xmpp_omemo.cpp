@@ -4128,6 +4128,19 @@ EncryptionMethod::Availability OmemoEncryption::availability(const Jid &peer) co
     return (d->knownProtocolsFor(peer.bare()) & ready) ? Availability::Available : Availability::Unknown;
 }
 
+QString OmemoEncryption::messageSendError(const Jid &peer) const
+{
+    const auto ready = readyProtocols();
+    if (!ready)
+        return tr("No OMEMO profile is ready. Check the account's OMEMO setup.");
+    // Use the peer's actual advertisement, not the intersection with local
+    // support: a known remote-only profile must not be mistaken for unknown caps.
+    const auto advertised = d->advertisedProtocols(peer);
+    if (advertised && !(advertised & ready))
+        return tr("No ready OMEMO profile is shared with the recipient.");
+    return {};
+}
+
 OmemoProtocols OmemoEncryption::supportedProtocols() const { return d->supportedProtocols; }
 
 OmemoEncryption::ProfileState OmemoEncryption::profileState(OmemoProtocol protocol) const
