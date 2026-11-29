@@ -263,6 +263,16 @@ public:
     // Concrete methods decide peer support; absent discovery must not be mistaken for rejection.
     virtual Availability availability(const Jid &peer) const;
 
+    // True only when the wire format rules out user content. This is a
+    // read-only classification, independent of key availability or authentication.
+    // Unknown or ambiguous packets must return false.
+    virtual bool isProtocolOnlyStanza(const QDomElement &stanza) const;
+
+    // Synchronous, read-only preflight for an outgoing private message.
+    // An empty result permits attempting encryption, not necessarily sending:
+    // discovery, trust decisions and session establishment may still be needed.
+    virtual QString checkMessageSend(const Jid &peer) const;
+
     // Only meaningful for methods advertising Groupchat. The host supplies the
     // required room information and must not send if any requirement is unmet.
     virtual GroupchatRequirements groupchatRequirements() const { return {}; }
@@ -307,7 +317,9 @@ public:
 
     EncryptionMethod              *method(const QString &id) const;
     EncryptionMethod              *methodForStanza(const QDomElement &stanza) const;
+    bool isProtocolOnlyStanza(const QDomElement &stanza) const;
     EncryptionMethod::Availability availability(const QString &methodId, const Jid &peer) const;
+    QString checkMessageSend(const QString &methodId, const Jid &peer) const;
     MethodsMap                     methods(EncryptionMethod::Capabilities caps = {}) const;
     // Plaintext is an explicit protocol decision, never a fallback after failed encryption.
     // Callers must still apply the live-message and privacy restrictions to receipts.
