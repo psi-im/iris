@@ -533,10 +533,12 @@ static void exerciseScreenAnswer(const WireOffer &offer, TcpPortReserver *reserv
               "screen acceptance allocated or restarted the established association");
         if (unsent || queued) {
             check(waitFor([&]() {
-                      return local && local->transport() && local->transport()->rtpAssociation();
+                      auto transport = local ? qobject_cast<J::ICE::Transport *>(local->transport().data()) : nullptr;
+                      return transport && transport->rtpAssociation();
                   }),
                   "local intention did not rebuild after the incoming extension committed");
-            check(local->transport()->rtpAssociation() == anchorTransport->rtpAssociation()
+            auto localTransport = qobject_cast<J::ICE::Transport *>(local->transport().data());
+            check(localTransport && localTransport->rtpAssociation() == anchorTransport->rtpAssociation()
                       && session.negotiatedGroupings().first().contents == members
                       && icePad->d->liveAssociationCount() == 1,
                   "resumed local addition did not reuse the newly committed BUNDLE");
