@@ -664,6 +664,12 @@ int main(int argc, char **argv)
         pep.clear();
         return 0;
     }
+    // Do not silently skip Legacy coverage when a provider implements GCM
+    // but its optional InfoContext does not enumerate the cipher.
+    const auto legacyCipher = QCA::Cipher::withAlgorithms(
+        QStringLiteral("aes128"), QCA::Cipher::GCM, QCA::Cipher::NoPadding);
+    check(alice.omemo->supportedProtocols().testFlag(Legacy) == QCA::isSupported(legacyCipher),
+          "Legacy profile detection does not match the available AES-GCM capability");
     if (alice.omemo->supportedProtocols().testFlag(OmemoProtocol::Legacy)) {
         for (const auto failedProtocol : { OmemoProtocol::Omemo2, OmemoProtocol::Legacy }) {
             Endpoint   device(failedProtocol == OmemoProtocol::Omemo2 ? QStringLiteral("legacy-only-pep")
