@@ -106,6 +106,14 @@ public:
         // Record only the direction, IQ type, node and target. Never print
         // bundle material, ciphertext, credentials or message bodies.
         connect(&client, &Client::stanzaElementOutgoing, this, [this](QDomElement &stanza) {
+            if (stanza.tagName() == QLatin1String("message")) {
+                const auto encrypted = stanza.firstChildElement(QStringLiteral("encrypted"));
+                if (!encrypted.isNull() && encrypted.firstChildElement(QStringLiteral("payload")).isNull()) {
+                    require(!stanza.firstChildElement(QStringLiteral("no-copy")).isNull()
+                                && !stanza.firstChildElement(QStringLiteral("private")).isNull(),
+                            QStringLiteral("Device-specific OMEMO protocol message permits Carbons"));
+                }
+            }
             if (stanza.tagName() != QLatin1String("iq"))
                 return;
             const auto pubsub = stanza.firstChildElement(QStringLiteral("pubsub"));
@@ -177,6 +185,26 @@ public:
         });
         client.connectToServer(stream_, jid);
         await(this, &Endpoint::changed, [this] { return ready_; }, jid.full() + QStringLiteral(" authentication"));
+        // ServerInfoManager starts account disco after the roster result.
+        // Follow the production login sequence before deciding PEP options.
+        bool rosterFinished = false;
+        const auto rosterConnection = connect(&client, &Client::rosterRequestFinished, this,
+                                              [&](bool ok, int, const QString &error) {
+            require(ok, QStringLiteral("Roster request failed: ") + error);
+            rosterFinished = true;
+        });
+        client.rosterRequest(false);
+        await(&client, &Client::rosterRequestFinished, [&] { return rosterFinished; },
+              jid.full() + QStringLiteral(" roster"));
+        disconnect(rosterConnection);
+        auto *disco = client.serverInfoManager();
+        await(disco, &ServerInfoManager::accountDiscoveryFinished,
+              [disco] {
+                  return disco->accountDiscovery() == ServerInfoManager::AccountDiscovery::Succeeded
+                      || disco->accountDiscovery() == ServerInfoManager::AccountDiscovery::Failed;
+              }, jid.full() + QStringLiteral(" account discovery"));
+        require(disco->accountDiscovery() == ServerInfoManager::AccountDiscovery::Succeeded && disco->hasPEP(),
+                QStringLiteral("Prosody account PEP discovery failed"));
         client.setPresence(Status());
         succeeded(omemo->setUp(jid.resource()), jid.full() + QStringLiteral(" OMEMO publication"));
         // Refresh caps after publication just as the application does.
@@ -222,7 +250,7 @@ public:
     void dumpPep(const QString &phase)
     {
         for (auto i = pepRequests.cbegin(); i != pepRequests.cend(); ++i)
-            qInfo().noquote() << "PEP_COUNT" << phase << jid.resource() << i.value() << i.key();
+            qInfo().noquote() << "PEP_COUNT" << phase << jid.full() << i.value() << i.key();
         pepRequests.clear();
     }
 
