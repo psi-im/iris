@@ -238,7 +238,9 @@ public:
         XmppStanza  = 0x1, /**< XML stanza/SCE style encryption. */
         DataMessage = 0x2, /**< An independent byte message, processed at once. */
         DataStream  = 0x4, /**< Incremental stream/keying adapter. */
-        Groupchat   = 0x8  /**< Groupchat stanza encryption; combine with XmppStanza. */
+        Groupchat   = 0x8, /**< Groupchat stanza encryption; combine with XmppStanza. */
+        TextBodyOnly = 0x10, /**< Cannot protect standalone non-text message notifications. */
+        PlaintextDeliveryReceipts = 0x20 /**< Protocol explicitly permits unencrypted live delivery receipts. */
     };
     Q_DECLARE_FLAGS(Capabilities, Capability)
 
@@ -294,6 +296,9 @@ public:
     using MethodName = QString;
     using MethodsMap = std::map<MethodId, MethodName>;
 
+    enum class Notification { ChatState, DisplayedMarker, DeliveryReceipt };
+    enum class NotificationPolicy { Encrypt, Suppress, Plaintext };
+
     explicit EncryptionManager(QObject *parent = nullptr);
     ~EncryptionManager() override;
 
@@ -304,6 +309,9 @@ public:
     EncryptionMethod              *methodForStanza(const QDomElement &stanza) const;
     EncryptionMethod::Availability availability(const QString &methodId, const Jid &peer) const;
     MethodsMap                     methods(EncryptionMethod::Capabilities caps = {}) const;
+    // Plaintext is an explicit protocol decision, never a fallback after failed encryption.
+    // Callers must still apply the live-message and privacy restrictions to receipts.
+    NotificationPolicy notificationPolicy(const QString &methodId, Notification notification) const;
     Features                       features() const;
 
     /** A session may combine stanza signaling and incremental data, e.g. for Jingle. */
