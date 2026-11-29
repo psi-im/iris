@@ -39,8 +39,8 @@ public:
 
 class Endpoint final : public J::RTP::MediaEndpoint {
 public:
-    explicit Endpoint(QString media, QString content = {}, std::shared_ptr<QSet<QString>> configured = {}) :
-        media_(std::move(media)), content_(std::move(content)), configured_(std::move(configured))
+    explicit Endpoint(QString media, QString content = {}, QSet<QString> *configured = nullptr) :
+        media_(std::move(media)), content_(std::move(content)), configured_(configured)
     {
     }
 
@@ -80,14 +80,14 @@ public:
     void stop() override { }
 
 private:
-    QString                        media_;
-    QString                        content_;
-    std::shared_ptr<QSet<QString>> configured_;
+    QString        media_;
+    QString        content_;
+    QSet<QString> *configured_;
 };
 
 class MediaSession final : public J::RTP::MediaSession {
 public:
-    explicit MediaSession(std::shared_ptr<QSet<QString>> configured = {}) : configured_(std::move(configured)) { }
+    explicit MediaSession(QSet<QString> *configured = nullptr) : configured_(configured) { }
     std::unique_ptr<J::RTP::MediaEndpoint> createEndpoint(const QString &content, const QString &media) override
     {
         if (media != QLatin1String("audio") && media != QLatin1String("video"))
@@ -110,13 +110,13 @@ public:
     bool receiveProtectedRtpPacket(const J::RTP::SecureRtpPacket &) override { return true; }
 
 private:
-    ProtectedPacketWriter          writer_;
-    std::shared_ptr<QSet<QString>> configured_;
+    ProtectedPacketWriter writer_;
+    QSet<QString>        *configured_;
 };
 
 class Provider final : public J::RTP::MediaProvider {
 public:
-    explicit Provider(std::shared_ptr<QSet<QString>> configured = {}) : configured_(std::move(configured)) { }
+    explicit Provider(QSet<QString> *configured = nullptr) : configured_(configured) { }
     std::unique_ptr<J::RTP::MediaSession> createSession() override
     {
         return std::make_unique<MediaSession>(configured_);
@@ -125,7 +125,7 @@ public:
     QStringList secureRtpProfiles() const override { return { QStringLiteral("SRTP_AES128_CM_HMAC_SHA1_80") }; }
 
 private:
-    std::shared_ptr<QSet<QString>> configured_;
+    QSet<QString> *configured_;
 };
 
 static void setPeerFeatures(Client &client, const Jid &peer, QStringList features)
@@ -403,12 +403,12 @@ static void acknowledgeJingleTask(RootTaskKeeper &keeper, const Jid &peer, bool 
 static void exerciseScreenAnswer(const WireOffer &offer, TcpPortReserver *reserver, const QString &scenario,
                                  bool selectedRole = true)
 {
+    QSet<QString> configured;
     Client client;
     client.setTcpPortReserver(reserver);
     client.jingleICEManager()->setSelfAddress(QHostAddress::LocalHost);
-    auto configured = std::make_shared<QSet<QString>>();
     auto rtp        = client.jingleManager()->rtpManager();
-    rtp->setMediaProvider(std::make_shared<Provider>(configured));
+    rtp->setMediaProvider(std::make_shared<Provider>(&configured));
     const auto anchorName = offer.audioName.isEmpty() ? offer.videoName : offer.audioName;
     rtp->setTransportNamespaces(
         { sourceContent(offer, anchorName).firstChildElement(QStringLiteral("transport")).namespaceURI() });
@@ -426,7 +426,7 @@ static void exerciseScreenAnswer(const WireOffer &offer, TcpPortReserver *reserv
     session.accept();
     check(waitFor([&]() { return initialAnswer.task() != nullptr; }), "initial answer was not serialized");
     acknowledgeJingleTask(initialAnswer, peer);
-    check(waitFor([&]() { return configured->contains(anchorName); }), "initial media did not start on ACK");
+    check(waitFor([&]() { return configured.contains(anchorName); }), "initial media did not start on ACK");
     const auto originalGroups = session.negotiatedGroupings();
     check(session.state() == J::State::Active && originalGroups.size() == 1
               && originalGroups.first().contents.size()
@@ -508,7 +508,7 @@ static void exerciseScreenAnswer(const WireOffer &offer, TcpPortReserver *reserv
     bool screenBound = false, screenRequired = false;
     check(icePad->d->groupedConnectionFor(screenTransport.data(), &screenBound, &screenRequired) == network
               && screenBound && screenRequired && icePad->d->liveAssociationCount() == 1
-              && network->generation == initialGeneration && !configured->contains(screenName)
+              && network->generation == initialGeneration && !configured.contains(screenName)
               && session.negotiatedGroupings().first().contents == originalGroups.first().contents,
           "screen preparation changed committed BUNDLE or started media before answer ACK");
 
@@ -524,7 +524,7 @@ static void exerciseScreenAnswer(const WireOffer &offer, TcpPortReserver *reserv
         screen->remove(J::Reason::Cancel);
     acknowledgeJingleTask(answer, peer, scenario != QLatin1String("error"));
     if (scenario == QLatin1String("success") || unsent || queued) {
-        check(waitFor([&]() { return configured->contains(screenName); }), "screen answer ACK did not start media");
+        check(waitFor([&]() { return configured.contains(screenName); }), "screen answer ACK did not start media");
         check(session.negotiatedGroupings().first().contents == members
                   && screenTransport->rtpAssociation() == anchorTransport->rtpAssociation()
                   && icePad->d->liveAssociationCount() == 1
@@ -545,7 +545,7 @@ static void exerciseScreenAnswer(const WireOffer &offer, TcpPortReserver *reserv
         }
     } else {
         QCoreApplication::processEvents(QEventLoop::AllEvents);
-        check(!configured->contains(screenName) && !screenTransport->rtpAssociation()
+        check(!configured.contains(screenName) && !screenTransport->rtpAssociation()
                   && session.state() == J::State::Active
                   && session.negotiatedGroupings().first().contents == originalGroups.first().contents
                   && icePad->d->liveAssociationCount() == 1 && network->generation == initialGeneration,
@@ -732,12 +732,12 @@ static QDomElement sessionAcceptPayload(QDomDocument &doc, const J::Session &ses
 
 static void exerciseInitialSingletonAnswer(const WireOffer &transportSource, TcpPortReserver *reserver, bool bundled)
 {
+    QSet<QString> configured;
     Client client;
     client.setTcpPortReserver(reserver);
     client.jingleICEManager()->setSelfAddress(QHostAddress::LocalHost);
-    auto configured = std::make_shared<QSet<QString>>();
     auto rtp        = client.jingleManager()->rtpManager();
-    rtp->setMediaProvider(std::make_shared<Provider>(configured));
+    rtp->setMediaProvider(std::make_shared<Provider>(&configured));
     rtp->setTransportNamespaces({ J::ICE::NS });
     const Jid peer(QStringLiteral("responder@example.test/device"));
     setPeerFeatures(client, peer, rtpIcePeerFeatures(client, rtp));
@@ -762,7 +762,7 @@ static void exerciseInitialSingletonAnswer(const WireOffer &transportSource, Tcp
     if (!bundled)
         answer.removeChild(answer.firstChildElement(QStringLiteral("group")));
     check(SessionTestAccess::updateFromXml(session, J::Action::SessionAccept, answer), "singleton answer was rejected");
-    check(waitFor([&]() { return configured->contains(audio->contentName()); }),
+    check(waitFor([&]() { return configured.contains(audio->contentName()); }),
           "singleton answer did not start audio");
     check(audio->state() == J::State::Connecting && audioTransport->state() == J::State::Connecting
               && audioTransport->rtpAssociation() == initialSecurity && icePad->d->liveAssociationCount() == 1
@@ -780,11 +780,11 @@ static void exerciseInitialSingletonAnswer(const WireOffer &transportSource, Tcp
     auto *screenNetwork = icePad->d->groupedConnectionFor(screenTransport.data(), &screenBound, &screenRequired);
     check(screenBound && screenRequired == bundled && (bundled ? screenNetwork == network : !screenNetwork)
               && (screenTransport->rtpAssociation() == initialSecurity) == bundled
-              && icePad->d->liveAssociationCount() == (bundled ? 1 : 2) && !configured->contains(screen->contentName())
+              && icePad->d->liveAssociationCount() == (bundled ? 1 : 2) && !configured.contains(screen->contentName())
               && network->generation == initialGeneration,
           "video extension ignored the peer's initial grouping decision");
     acknowledgeJingleTask(addition, peer);
-    check(screen->state() == J::State::Pending && !configured->contains(screen->contentName()),
+    check(screen->state() == J::State::Pending && !configured.contains(screen->contentName()),
           "content-add receipt ACK accepted or started video");
 }
 
