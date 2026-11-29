@@ -403,8 +403,9 @@ namespace {
         case SG_ERR_INVALID_MESSAGE:
         case SG_ERR_INVALID_KEY:
         case SG_ERR_LEGACY_MESSAGE:
-        case SG_ERR_DUPLICATE_MESSAGE:
             return EncryptionJob::Error::ProtocolError;
+        case SG_ERR_DUPLICATE_MESSAGE:
+            return EncryptionJob::Error::DuplicateMessage;
         default:
             return EncryptionJob::Error::CryptoError;
         }
@@ -1972,8 +1973,9 @@ public:
 
     int decryptKey(const QString &owner, uint32_t id, OmemoProtocol protocol, bool keyExchange,
                    const QByteArray &ciphertext, QByteArray *plaintext, uint32_t *messageCounter,
-                   QByteArray *ratchetKey, QString *error)
+                   QByteArray *ratchetKey, QString *error, bool *recoverySuggested)
     {
+        *recoverySuggested = false;
         const auto      bare    = Jid(owner).bare();
         const auto      name    = bare.toUtf8();
         auto            address = signalAddress(name, id);
@@ -2015,6 +2017,7 @@ public:
                         }
                     }
                     code = session_cipher_decrypt_pre_key_signal_message(cipher, message, nullptr, &plain);
+                    *recoverySuggested = code == SG_ERR_INVALID_MAC || code == SG_ERR_INVALID_MESSAGE;
                 }
                 SIGNAL_UNREF(message);
             } else {
@@ -2041,6 +2044,7 @@ public:
                             signal_buffer_free(serializedRatchet);
                     }
                     code = session_cipher_decrypt_signal_message(cipher, message, nullptr, &plain);
+                    *recoverySuggested = code == SG_ERR_INVALID_MAC || code == SG_ERR_INVALID_MESSAGE;
                 }
                 SIGNAL_UNREF(message);
             }
@@ -3750,19 +3754,22 @@ public:
         uint32_t   messageCounter = 0;
         QByteArray ratchetKey;
         QString    cryptoError;
+        bool       recoverySuggested = false;
         int        code = d->decryptKey(sender.bare(), senderDevice, protocol, keyExchange, encryptedKey, &keyMaterial,
-                                        &messageCounter, &ratchetKey, &cryptoError);
+                                        &messageCounter, &ratchetKey, &cryptoError, &recoverySuggested);
         if (code == SG_ERR_UNTRUSTED_IDENTITY && protocol == OmemoProtocol::Omemo2
             && d->ambiguousPins.contains(qMakePair(sender.bare(), senderDevice))
             && d->forgetPin(sender.bare(), senderDevice, protocol)) {
             // The device's own key exchange proves the shared pin wrong for it.
             code = d->decryptKey(sender.bare(), senderDevice, protocol, keyExchange, encryptedKey, &keyMaterial,
-                                 &messageCounter, &ratchetKey, &cryptoError);
+                                 &messageCounter, &ratchetKey, &cryptoError, &recoverySuggested);
         }
         if (code != SG_SUCCESS) {
-            // The libomemo-c code tells a duplicate (to be ignored) and a broken session (to be repaired) apart.
+            // Only a parsed ratchet message that reaches the cipher can
+            // suggest session recovery. Malformed wire data is a protocol error.
             metadata.details.insert(QStringLiteral("signalError"), code);
-            job->fail(signalErrorToJob(code), cryptoError, metadata);
+            job->fail(recoverySuggested ? EncryptionJob::Error::SessionRecoverySuggested : signalErrorToJob(code),
+                      cryptoError, metadata);
             return job;
         }
 

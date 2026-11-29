@@ -216,9 +216,19 @@ void exercise(const QString &profile)
     injectCarbon(carbonOnly);
     injectCarbon(live);
     injectCarbon(first);
+    // Reverse order: Carbon or MAM consumed the receive key before live delivery.
+    bob.stream.inject(carbonOnly.documentElement());
+    bob.stream.inject(first.documentElement());
     pump(alice, bob);
     check(delivered == 1 && failures == 0 && backendWarnings == 0,
-          "OMEMO carbon replay was not silently discarded");
+          "OMEMO replay was not silently discarded");
+    auto *replaySession = bob.client.encryptionManager()->startSession(
+        OmemoEncryption::methodId(), EncryptionMethod::XmppStanza, base);
+    check(replaySession != nullptr, "Cannot create replay session");
+    auto *duplicate = wait(replaySession->decrypt(carbonOnly.documentElement(), replay), alice, bob);
+    check(!duplicate->success() && duplicate->error() == EncryptionJob::Error::DuplicateMessage,
+          "OMEMO duplicate did not return a backend-independent error");
+    replaySession->close();
     QObject::disconnect(carbonDelivery);
     QObject::disconnect(carbonFailure);
     QObject::disconnect(warning);
