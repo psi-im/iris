@@ -39,9 +39,17 @@ public:
 
 class Endpoint final : public J::RTP::MediaEndpoint {
 public:
-    explicit Endpoint(QString media, QString content = {}, QSet<QString> *configured = nullptr) :
-        media_(std::move(media)), content_(std::move(content)), configured_(configured)
+    explicit Endpoint(QString media, QString content = {}, QSet<QString> *configured = nullptr,
+                      QSet<QString> *live = nullptr) :
+        media_(std::move(media)), content_(std::move(content)), configured_(configured), live_(live)
     {
+        if (live_)
+            live_->insert(content_);
+    }
+    ~Endpoint() override
+    {
+        if (live_)
+            live_->remove(content_);
     }
 
     J::RTP::Description localOffer() const override
@@ -83,16 +91,22 @@ private:
     QString        media_;
     QString        content_;
     QSet<QString> *configured_;
+    QSet<QString> *live_;
 };
 
 class MediaSession final : public J::RTP::MediaSession {
 public:
-    explicit MediaSession(QSet<QString> *configured = nullptr) : configured_(configured) { }
+    explicit MediaSession(QSet<QString> *configured = nullptr, QSet<QString> *live = nullptr) :
+        configured_(configured), live_(live)
+    {
+    }
     std::unique_ptr<J::RTP::MediaEndpoint> createEndpoint(const QString &content, const QString &media) override
     {
         if (media != QLatin1String("audio") && media != QLatin1String("video"))
             return {};
-        return std::make_unique<Endpoint>(media, content, configured_);
+        if (live_ && live_->contains(content))
+            return {};
+        return std::make_unique<Endpoint>(media, content, configured_, live_);
     }
 
     bool attachSecureRtpPacketIo(ProtectedPacketWriter writer) override
@@ -112,20 +126,25 @@ public:
 private:
     ProtectedPacketWriter writer_;
     QSet<QString>        *configured_;
+    QSet<QString> *live_;
 };
 
 class Provider final : public J::RTP::MediaProvider {
 public:
-    explicit Provider(QSet<QString> *configured = nullptr) : configured_(configured) { }
+    explicit Provider(QSet<QString> *configured = nullptr, QSet<QString> *live = nullptr) :
+        configured_(configured), live_(live)
+    {
+    }
     std::unique_ptr<J::RTP::MediaSession> createSession() override
     {
-        return std::make_unique<MediaSession>(configured_);
+        return std::make_unique<MediaSession>(configured_, live_);
     }
     QStringList mediaTypes() const override { return { QStringLiteral("audio"), QStringLiteral("video") }; }
     QStringList secureRtpProfiles() const override { return { QStringLiteral("SRTP_AES128_CM_HMAC_SHA1_80") }; }
 
 private:
     QSet<QString> *configured_;
+    QSet<QString> *live_;
 };
 
 static void setPeerFeatures(Client &client, const Jid &peer, QStringList features)
@@ -404,11 +423,12 @@ static void exerciseScreenAnswer(const WireOffer &offer, TcpPortReserver *reserv
                                  bool selectedRole = true)
 {
     QSet<QString> configured;
+    QSet<QString> live;
     Client client;
     client.setTcpPortReserver(reserver);
     client.jingleICEManager()->setSelfAddress(QHostAddress::LocalHost);
     auto rtp        = client.jingleManager()->rtpManager();
-    rtp->setMediaProvider(std::make_shared<Provider>(&configured));
+    rtp->setMediaProvider(std::make_shared<Provider>(&configured, &live));
     const auto anchorName = offer.audioName.isEmpty() ? offer.videoName : offer.audioName;
     rtp->setTransportNamespaces(
         { sourceContent(offer, anchorName).firstChildElement(QStringLiteral("transport")).namespaceURI() });
@@ -501,6 +521,7 @@ static void exerciseScreenAnswer(const WireOffer &offer, TcpPortReserver *reserv
               "incoming extension destroyed or failed to suspend the unsent local intention");
     auto screen = session.content(screenName, J::Origin::Initiator);
     check(screen, "screen addition did not create an application");
+    check(live.contains(screenName), "screen endpoint not registered");
     auto screenTransport = QPointer<J::ICE::Transport>(static_cast<J::ICE::Transport *>((screen->transport()).data()));
     RootTaskKeeper answer(client.rootTask());
     screen->prepare();
@@ -545,6 +566,8 @@ static void exerciseScreenAnswer(const WireOffer &offer, TcpPortReserver *reserv
         }
     } else {
         QCoreApplication::processEvents(QEventLoop::AllEvents);
+        check(!live.contains(screenName) && live.contains(anchorName),
+              "retired screen retained its endpoint or released the established media endpoint");
         check(!configured.contains(screenName) && !screenTransport->rtpAssociation()
                   && session.state() == J::State::Active
                   && session.negotiatedGroupings().first().contents == originalGroups.first().contents
