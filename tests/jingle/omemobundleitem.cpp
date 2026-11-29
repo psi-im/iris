@@ -462,6 +462,81 @@ void exerciseLegacyDiscovery(Endpoint &peer)
           "an unavailable modern profile allowed a Legacy or plaintext groupchat stanza");
 }
 
+// Openfire 5.0.2 advertises publish-options but does not answer a
+// modern bundle publication with max_items=max. The ready Legacy profile
+// must be usable independently, even before the outstanding IQ finishes.
+void exerciseUnansweredModernPublication(Endpoint &peer)
+{
+    Endpoint device(QStringLiteral("unanswered-modern"));
+    const auto owner = device.jid.bare();
+    accountPepFeatures[owner] = FullPepFeatures;
+    accountPepFeatures[owner].removeAll(QStringLiteral("config-node-max"));
+    QDomElement pending;
+    int modernWrites = 0;
+    dropPepRequest = [&](const QDomElement &iq, const Jid &sender) {
+        const auto node = iq.firstChildElement(QStringLiteral("pubsub"))
+                              .firstChildElement(QStringLiteral("publish"))
+                              .attribute(QStringLiteral("node"));
+        if (sender.bare() != owner || node != BundleNode)
+            return false;
+        ++modernWrites;
+        pending = iq;
+        return true;
+    };
+    beginDisco(device);
+    auto *setup = device.omemo->setUp(QStringLiteral("Psi"));
+    pump(device, peer);
+    dropPepRequest = {};
+    check(!setup->isFinished() && !pending.isNull() && modernWrites == 1
+              && device.omemo->profileState(Modern) == State::Initializing
+              && device.omemo->readyProtocols() == OmemoProtocols(Legacy),
+          "An unanswered modern publication blocked the Legacy profile");
+
+    DiscoItem item;
+    item.setJid(peer.jid);
+    item.setNode(QStringLiteral("urn:iris:test:both-profiles"));
+    item.setFeatures(Features(QStringList { OmemoEncryption::namespaceUri(),
+                                           LegacyList + QStringLiteral("+notify") }));
+    const CapsSpec caps(item);
+    CapsRegistry::instance()->registerCaps(caps, item);
+    device.client.capsManager()->updateCaps(peer.jid, caps);
+    check(device.omemo->availability(peer.jid) == EncryptionMethod::Availability::Available,
+          "A peer supporting Legacy became unavailable during modern publication");
+
+    QDomDocument doc;
+    auto message = doc.createElement(QStringLiteral("message"));
+    doc.appendChild(message);
+    message.setAttribute(QStringLiteral("type"), QStringLiteral("chat"));
+    message.setAttribute(QStringLiteral("to"), peer.jid.full());
+    auto body = doc.createElement(QStringLiteral("body"));
+    body.appendChild(doc.createTextNode(QStringLiteral("Legacy while modern is pending")));
+    message.appendChild(body);
+    EncryptionContext context;
+    context.recipients = { peer.jid };
+    std::unique_ptr<EncryptedSession> session(device.omemo->startSession(EncryptionMethod::XmppStanza, context));
+    auto *encrypted = wait(session->encrypt(message), device, peer);
+    check(encrypted->success()
+              && encrypted->stanza().firstChildElement(QStringLiteral("encrypted")).namespaceURI()
+                  == OmemoEncryption::legacyNamespaceUri(),
+          "Automatic profile selection failed while modern publication was pending");
+    std::unique_ptr<EncryptedSession> incoming(peer.omemo->startSession(EncryptionMethod::XmppStanza, {}));
+    auto *read = wait(incoming->decrypt(encrypted->stanza()), device, peer);
+    check(read->success() && read->stanza().firstChildElement(QStringLiteral("body")).text() == body.text(),
+          "Peer could not decrypt the Legacy message");
+
+    // Complete the outstanding operation with a server timeout response.
+    // This avoids a two-minute real Task timer in the deterministic test.
+    check(device.client.rootTask()->take(error(pending, QStringLiteral("remote-server-timeout"))),
+          "The delayed modern publication response was not matched");
+    pump(device, peer);
+    check(setup->isFinished() && !setup->success() && device.omemo->readyProtocols() == OmemoProtocols(Legacy)
+              && device.omemo->profileState(Modern) == State::PublicationError,
+          "A modern publication failure invalidated the working Legacy profile");
+    check(setup->errorString().contains(BundleNode), "Publication error did not identify the failing node");
+    check(wait(session->encrypt(message), device, peer)->success(), "Legacy stopped working after modern failure");
+    accountPepFeatures.remove(owner);
+}
+
 void exerciseLists(Endpoint &peer, OmemoProtocol protocol)
 {
     const bool legacy = protocol == Legacy;
@@ -631,6 +706,7 @@ int main(int argc, char **argv)
         exerciseLists(alice, Legacy);
         exerciseNodeRepair(alice);
         exerciseLegacyDiscovery(alice);
+        exerciseUnansweredModernPublication(alice);
     }
 
     const auto bobId   = bob.omemo->ownDeviceId();

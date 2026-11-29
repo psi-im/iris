@@ -2360,7 +2360,10 @@ public:
         const auto finish = [this, node, done](PubSubPublishTask *task) {
             if (pubSubError(task, "precondition-not-met"))
                 configuredNodes.remove(node);
-            done(pepTaskError(task), task->statusString());
+            const auto error = pepTaskError(task);
+            done(error, error == JobError::None
+                            ? QString()
+                            : QStringLiteral("PEP publication of %1 failed: %2").arg(node, task->statusString()));
         };
         if (options.isEmpty()) {
             send({}, finish);
@@ -3616,7 +3619,12 @@ public:
                         // alongside OMEMO's <encrypted/> makes compliant IQ parsers reject
                         // the stanza before its encrypted content can be decrypted.
                         if (localName(outer) == QLatin1String("message")) {
-                            if (directChildNS(outer, QStringLiteral("store"), QLatin1String(HintsNs)).isNull())
+                            // Preserve explicit ephemeral-message policy. Adding
+                            // store alongside no-store/no-permanent-store is contradictory.
+                            if (directChildNS(outer, QStringLiteral("store"), QLatin1String(HintsNs)).isNull()
+                                && directChildNS(outer, QStringLiteral("no-store"), QLatin1String(HintsNs)).isNull()
+                                && directChildNS(outer, QStringLiteral("no-permanent-store"),
+                                                 QLatin1String(HintsNs)).isNull())
                                 outer.appendChild(
                                     outputDocument.createElementNS(QLatin1String(HintsNs), QStringLiteral("store")));
                             if (directChildNS(outer, QStringLiteral("encryption"), QLatin1String(EmeNs)).isNull()) {
