@@ -1126,7 +1126,7 @@ public:
         supportedProtocols = OmemoProtocol::Omemo2;
         const auto legacyCipher
             = QCA::Cipher::withAlgorithms(QStringLiteral("aes128"), QCA::Cipher::GCM, QCA::Cipher::NoPadding);
-        if (QCA::isSupported(legacyCipher)) {
+        if (QCA::isSupported(QStringList { legacyCipher })) {
             supportedProtocols |= OmemoProtocol::Legacy;
         } else {
             emit q->warning(QStringLiteral("Legacy OMEMO is disabled: QCA AES-128-GCM is unavailable"));

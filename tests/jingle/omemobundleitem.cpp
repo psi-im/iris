@@ -668,7 +668,7 @@ int main(int argc, char **argv)
     // but its optional InfoContext does not enumerate the cipher.
     const auto legacyCipher = QCA::Cipher::withAlgorithms(
         QStringLiteral("aes128"), QCA::Cipher::GCM, QCA::Cipher::NoPadding);
-    check(alice.omemo->supportedProtocols().testFlag(Legacy) == QCA::isSupported(legacyCipher),
+    check(alice.omemo->supportedProtocols().testFlag(Legacy) == QCA::isSupported(QStringList { legacyCipher }),
           "Legacy profile detection does not match the available AES-GCM capability");
     if (alice.omemo->supportedProtocols().testFlag(OmemoProtocol::Legacy)) {
         for (const auto failedProtocol : { OmemoProtocol::Omemo2, OmemoProtocol::Legacy }) {
