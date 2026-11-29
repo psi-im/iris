@@ -271,6 +271,8 @@ EncryptionMethod::~EncryptionMethod() = default;
 
 EncryptionMethod::Availability EncryptionMethod::availability(const Jid &) const { return Availability::Available; }
 
+bool EncryptionMethod::isProtocolOnlyStanza(const QDomElement &) const { return false; }
+
 QString EncryptionMethod::checkMessageSend(const Jid &) const { return {}; }
 
 EncryptionJob *EncryptionMethod::prepareDecryptionRecovery(const EncryptionMetadata &) { return unsupportedJob(this); }
@@ -346,6 +348,17 @@ EncryptionMethod *EncryptionManager::methodForStanza(const QDomElement &stanza) 
             return entry;
     }
     return nullptr;
+}
+
+bool EncryptionManager::isProtocolOnlyStanza(const QDomElement &stanza) const
+{
+    // Do not use methodForStanza(): recognition of a wire format does not
+    // require that its cryptography is currently available.
+    for (const auto &entry : std::as_const(d->methods)) {
+        if (entry && entry->isProtocolOnlyStanza(stanza))
+            return true;
+    }
+    return false;
 }
 
 EncryptionMethod::Availability EncryptionManager::availability(const QString &methodId, const Jid &peer) const

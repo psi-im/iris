@@ -4104,6 +4104,35 @@ bool OmemoEncryption::canDecrypt(const QDomElement &stanza) const
     return encrypted && d->supportedProtocols.testFlag(encrypted->protocol);
 }
 
+bool OmemoEncryption::isProtocolOnlyStanza(const QDomElement &stanza) const
+{
+    const auto encrypted = findOmemoElement(stanza);
+    if (!encrypted)
+        return false;
+    // A key-only packet has no encrypted payload; an SCE payload can carry
+    // user content without an outer body. Reject ambiguous envelopes.
+    int encryptedCount = 0;
+    for (auto child = stanza.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
+        const auto name = localName(child);
+        if (name == QLatin1String("body") || name == QLatin1String("subject") || name == QLatin1String("html")
+            || name == QLatin1String("reference") || name == QLatin1String("file-sharing"))
+            return false;
+        if (name == QLatin1String("encrypted"))
+            ++encryptedCount;
+    }
+    if (encryptedCount != 1)
+        return false;
+    const auto headers = directChildrenNS(encrypted->element, QStringLiteral("header"),
+                                          protocolNamespace(encrypted->protocol));
+    if (headers.size() != 1 || headers.first().attribute(QStringLiteral("sid")).toUInt() == 0)
+        return false;
+    for (auto child = encrypted->element.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
+        if (child != headers.first())
+            return false;
+    }
+    return true;
+}
+
 EncryptionMethod::Availability OmemoEncryption::availability(const Jid &peer) const
 {
     const auto unavailable = [this](OmemoProtocol protocol) {

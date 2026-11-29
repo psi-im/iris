@@ -465,6 +465,30 @@ void exerciseLegacyDiscovery(Endpoint &peer)
 // Openfire 5.0.2 advertises publish-options but does not answer a
 // modern bundle publication with max_items=max. The ready Legacy profile
 // must be usable independently, even before the outstanding IQ finishes.
+void exerciseProtocolOnlyClassification(Endpoint &endpoint)
+{
+    auto *manager = endpoint.client.encryptionManager();
+    for (const auto &ns : { OmemoEncryption::namespaceUri(), OmemoEncryption::legacyNamespaceUri() }) {
+        const auto envelope = QStringLiteral("<encrypted xmlns='%1'><header sid='123'/></encrypted>").arg(ns);
+        const auto classify = [&](const QString &content) {
+            QDomDocument doc;
+            check(bool(doc.setContent(QStringLiteral("<message>") + content + QStringLiteral("</message>"), true)),
+                  "Invalid protocol classification fixture");
+            return manager->isProtocolOnlyStanza(doc.documentElement());
+        };
+        check(classify(envelope), "Key-only packet was not recognized");
+        check(!classify(envelope + QStringLiteral("<body/>")), "Outer body was hidden");
+        check(!classify(envelope + QStringLiteral("<reference/>")), "Outer reference was hidden");
+        check(!classify(envelope + envelope), "Ambiguous encrypted envelopes were hidden");
+        check(!classify(QStringLiteral("<encrypted xmlns='%1'><header sid='123'/><payload/></encrypted>").arg(ns)),
+              "Encrypted payload was hidden");
+        check(!classify(QStringLiteral("<encrypted xmlns='%1'><header sid='0'/></encrypted>").arg(ns)),
+              "Invalid sender device was accepted");
+        check(!classify(QStringLiteral("<encrypted xmlns='%1'><header sid='123'/><header sid='456'/></encrypted>").arg(ns)),
+              "Ambiguous header was accepted");
+    }
+}
+
 void exerciseUnansweredModernPublication(Endpoint &peer)
 {
     Endpoint device(QStringLiteral("unanswered-modern"));
@@ -675,6 +699,7 @@ int main(int argc, char **argv)
     Endpoint alice(QStringLiteral("alice"));
     Endpoint bob(QStringLiteral("bob"));
     Endpoint carol(QStringLiteral("carol"));
+    exerciseProtocolOnlyClassification(alice);
     for (auto endpoint : { &alice, &bob, &carol }) {
         auto setUp = wait(endpoint->omemo->setUp(), *endpoint, *endpoint);
         check(setUp->success(), "OMEMO was not set up");
