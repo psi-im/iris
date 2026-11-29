@@ -130,35 +130,35 @@ public:
     bool                    active           = false;
     bool                    capsOptimization = false; // don't send caps every time
 
-    LiveRoster                roster;
-    ResourceList              resourceList;
-    CapsManager              *capsman                  = nullptr;
-    CarbonsManager           *carbonsman               = nullptr;
-    TcpPortReserver          *tcpPortReserver          = nullptr;
-    S5BManager               *s5bman                   = nullptr;
-    Jingle::S5B::Manager     *jingleS5BManager         = nullptr;
-    Jingle::IBB::Manager     *jingleIBBManager         = nullptr;
-    Jingle::ICE::Manager     *jingleICEManager         = nullptr;
-    IBBManager               *ibbman                   = nullptr;
-    BoBManager               *bobman                   = nullptr;
-    FileTransferManager      *ftman                    = nullptr;
-    ServerInfoManager        *serverInfoManager        = nullptr;
-    PubSubManager            *pubSubManager            = nullptr;
-    ExternalServiceDiscovery *externalServiceDiscovery = nullptr;
-    StunDiscoManager         *stunDiscoManager         = nullptr;
-    HttpFileUploadManager    *httpFileUploadManager    = nullptr;
-    Jingle::Manager          *jingleManager            = nullptr;
-    MucManager              *mucManager               = nullptr;
-    EncryptionManager       *encryptionManager         = nullptr;
+    LiveRoster                             roster;
+    ResourceList                           resourceList;
+    CapsManager                           *capsman                  = nullptr;
+    CarbonsManager                        *carbonsman               = nullptr;
+    TcpPortReserver                       *tcpPortReserver          = nullptr;
+    S5BManager                            *s5bman                   = nullptr;
+    Jingle::S5B::Manager                  *jingleS5BManager         = nullptr;
+    Jingle::IBB::Manager                  *jingleIBBManager         = nullptr;
+    Jingle::ICE::Manager                  *jingleICEManager         = nullptr;
+    IBBManager                            *ibbman                   = nullptr;
+    BoBManager                            *bobman                   = nullptr;
+    FileTransferManager                   *ftman                    = nullptr;
+    ServerInfoManager                     *serverInfoManager        = nullptr;
+    PubSubManager                         *pubSubManager            = nullptr;
+    ExternalServiceDiscovery              *externalServiceDiscovery = nullptr;
+    StunDiscoManager                      *stunDiscoManager         = nullptr;
+    HttpFileUploadManager                 *httpFileUploadManager    = nullptr;
+    Jingle::Manager                       *jingleManager            = nullptr;
+    MucManager                            *mucManager               = nullptr;
+    EncryptionManager                     *encryptionManager        = nullptr;
     Client::IncomingEncryptedStanzaHandler incomingEncryptedStanzaHandler;
     QSet<EncryptionJob *>                  pendingIncomingDecryptionJobs;
-    const EncryptionMetadata *currentEncryptionMetadata = nullptr;
-    JT_PushMessage           *pushMessage               = nullptr;
+    const EncryptionMetadata              *currentEncryptionMetadata = nullptr;
+    JT_PushMessage                        *pushMessage               = nullptr;
 };
 
 Client::Client(QObject *par) : QObject(par)
 {
-    d                = new ClientPrivate;
+    d             = new ClientPrivate;
     d->mucManager = new MucManager(this);
     connect(d->mucManager, &MucManager::joined, this, &Client::groupChatJoined);
     connect(d->mucManager, &MucManager::left, this, &Client::groupChatLeft);
@@ -174,6 +174,7 @@ Client::Client(QObject *par) : QObject(par)
     const auto encryptionFeaturesChanged = [this](const QString &) { d->caps.resetVersion(); };
     connect(d->encryptionManager, &EncryptionManager::methodRegistered, this, encryptionFeaturesChanged);
     connect(d->encryptionManager, &EncryptionManager::methodUnregistered, this, encryptionFeaturesChanged);
+    connect(d->encryptionManager, &EncryptionManager::featuresChanged, this, [this]() { d->caps.resetVersion(); });
 
     d->s5bman = new S5BManager(this);
     connect(d->s5bman, SIGNAL(incomingReady()), SLOT(s5b_incomingReady()));
@@ -397,10 +398,7 @@ void Client::groupChatLeave(const QString &host, const QString &room, const QStr
     d->mucManager->leave(host, room, reason);
 }
 
-void Client::groupChatLeaveAll(const QString &reason)
-{
-    d->mucManager->leaveAll(reason);
-}
+void Client::groupChatLeaveAll(const QString &reason) { d->mucManager->leaveAll(reason); }
 
 QString Client::groupChatNick(const QString &host, const QString &room) const
 {
@@ -579,43 +577,44 @@ void Client::distribute(const QDomElement &x)
 
     if (auto method = d->encryptionManager->methodForStanza(x)) {
         const bool groupchat = x.attribute(QStringLiteral("type")) == QLatin1String("groupchat");
-        const Jid occupant(x.attribute(QStringLiteral("from")));
-        const Jid room(occupant.bare());
+        const Jid  occupant(x.attribute(QStringLiteral("from")));
+        const Jid  room(occupant.bare());
         const auto delays = childElementsByTagNameNS(x, QStringLiteral("urn:xmpp:delay"), QStringLiteral("delay"));
-        const auto delay = delays.size() == 1 ? delays.at(0).toElement() : QDomElement();
+        const auto delay  = delays.size() == 1 ? delays.at(0).toElement() : QDomElement();
         const bool archiveReplay = groupchat && d->mucManager->acceptsMessage(occupant)
             && delay.attribute(QStringLiteral("from")) == room.bare()
             && QDateTime::fromString(delay.attribute(QStringLiteral("stamp")), Qt::ISODate).isValid();
         // Deliver failed historical messages with their original identity,
         // but never dispatch unauthenticated body, references or extensions.
         // Retain the owner document until the asynchronous job completes.
-        const auto deliverFailure = [this, x, archiveReplay, document = x.ownerDocument()](
-                                        const QString &methodId, EncryptionJob::Error error,
-                                        const EncryptionMetadata &metadata) {
-            Q_UNUSED(document);
-            if (!archiveReplay || error == EncryptionJob::Error::Cancelled
-                || (methodId == QLatin1String("omemo")
-                    && metadata.details.value(QStringLiteral("signalError")).toInt() == -1001))
-                return;
-            Message envelope;
-            if (!envelope.fromStanza(Stanza::fromXml(x)) || !d->mucManager->acceptsMessage(envelope.from()))
-                return;
-            Message failed(envelope.to());
-            failed.setFrom(envelope.from());
-            failed.setType(Message::Type::Groupchat);
-            failed.setTimeStamp(envelope.timeStamp());
-            failed.setSpooled(true);
-            failed.setId(envelope.id());
-            failed.setOriginId(envelope.originId());
-            failed.setStanzaIds(envelope.stanzaIds());
-            failed.setOccupantId(envelope.occupantId());
-            failed.setProcessingHints(envelope.processingHints());
-            failed.setWasEncrypted(true);
-            failed.setEncryptionProtocol(methodId);
-            failed.setDecryptionFailure(error == EncryptionJob::Error::NoRecipients
-                ? Message::DecryptionFailure::NotForThisDevice : Message::DecryptionFailure::Failed);
-            emit messageReceived(failed);
-        };
+        const auto deliverFailure
+            = [this, x, archiveReplay, document = x.ownerDocument()](
+                  const QString &methodId, EncryptionJob::Error error, const EncryptionMetadata &metadata) {
+                  Q_UNUSED(document);
+                  if (!archiveReplay || error == EncryptionJob::Error::Cancelled
+                      || (methodId == QLatin1String("omemo")
+                          && metadata.details.value(QStringLiteral("signalError")).toInt() == -1001))
+                      return;
+                  Message envelope;
+                  if (!envelope.fromStanza(Stanza::fromXml(x)) || !d->mucManager->acceptsMessage(envelope.from()))
+                      return;
+                  Message failed(envelope.to());
+                  failed.setFrom(envelope.from());
+                  failed.setType(Message::Type::Groupchat);
+                  failed.setTimeStamp(envelope.timeStamp());
+                  failed.setSpooled(true);
+                  failed.setId(envelope.id());
+                  failed.setOriginId(envelope.originId());
+                  failed.setStanzaIds(envelope.stanzaIds());
+                  failed.setOccupantId(envelope.occupantId());
+                  failed.setProcessingHints(envelope.processingHints());
+                  failed.setWasEncrypted(true);
+                  failed.setEncryptionProtocol(methodId);
+                  failed.setDecryptionFailure(error == EncryptionJob::Error::NoRecipients
+                                                  ? Message::DecryptionFailure::NotForThisDevice
+                                                  : Message::DecryptionFailure::Failed);
+                  emit messageReceived(failed);
+              };
         // Reconcile live reflected messages only, not historical deliveries.
         if (!archiveReplay && method->id() == QLatin1String("omemo") && groupchat) {
             auto echo = d->mucManager->resolveEncryptedEcho(x, method->id());
@@ -634,10 +633,11 @@ void Client::distribute(const QDomElement &x)
             // Historical nicknames must not be resolved against the current roster.
             Jid real;
             if (archiveReplay) {
-                const auto ns = QStringLiteral("http://jabber.org/protocol/muc#user");
+                const auto ns    = QStringLiteral("http://jabber.org/protocol/muc#user");
                 const auto users = childElementsByTagNameNS(x, ns, QStringLiteral("x"));
                 const auto items = users.size() == 1
-                    ? childElementsByTagNameNS(users.at(0).toElement(), ns, QStringLiteral("item")) : XDomNodeList();
+                    ? childElementsByTagNameNS(users.at(0).toElement(), ns, QStringLiteral("item"))
+                    : XDomNodeList();
                 if (items.size() == 1)
                     real = Jid(items.at(0).toElement().attribute(QStringLiteral("jid")));
             } else {
@@ -648,9 +648,9 @@ void Client::distribute(const QDomElement &x)
             // authenticated local projection before requiring a sender JID
             // for actual decryption. Never infer the historical JID from nick.
             if ((!real.isValid() || real.node().isEmpty()) && !archiveReplay) {
-                emit stanzaDecryptionFailed(method->id(), occupant, EncryptionJob::Error::AuthenticationFailed,
-                                           QStringLiteral("No authenticated real JID for MUC sender %1")
-                                               .arg(occupant.full()), {});
+                emit stanzaDecryptionFailed(
+                    method->id(), occupant, EncryptionJob::Error::AuthenticationFailed,
+                    QStringLiteral("No authenticated real JID for MUC sender %1").arg(occupant.full()), {});
                 return;
             }
             if (real.isValid() && !real.node().isEmpty())
