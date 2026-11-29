@@ -482,8 +482,23 @@ static void exerciseScreenAnswer(const WireOffer &offer, TcpPortReserver *reserv
         group.appendChild(member);
     }
     add.appendChild(group);
+
+    const bool unsent = scenario == QLatin1String("unsent-local");
+    const bool queued = scenario == QLatin1String("queued-local");
+    QPointer<J::RTP::Application> local;
+    const auto localName = QStringLiteral("local-camera");
+    if (unsent) {
+        // No event-loop turn between preparing the local content and
+        // receiving the peer's offer: the local IQ has not been sent.
+        local = rtp->createOutgoing(&session, J::RTP::Media::Video, J::Origin::Responder, localName);
+        check(local && local->transport(), "unsent local offer did not stage a transport");
+    }
+
     check(SessionTestAccess::updateFromXml(session, J::Action::ContentAdd, add),
           "screen BUNDLE extension was rejected");
+    if (unsent)
+        check(local && !local->transport() && local->state() <= J::State::ApprovedToSend,
+              "incoming extension destroyed or failed to suspend the unsent local intention");
     auto screen = session.content(screenName, J::Origin::Initiator);
     check(screen, "screen addition did not create an application");
     auto screenTransport = QPointer<J::ICE::Transport>(static_cast<J::ICE::Transport *>((screen->transport()).data()));
@@ -497,12 +512,18 @@ static void exerciseScreenAnswer(const WireOffer &offer, TcpPortReserver *reserv
               && session.negotiatedGroupings().first().contents == originalGroups.first().contents,
           "screen preparation changed committed BUNDLE or started media before answer ACK");
 
+    if (queued) {
+        // content-accept for the peer's extension is awaiting an IQ result.
+        local = rtp->createOutgoing(&session, J::RTP::Media::Video, J::Origin::Responder, localName);
+        check(local && !local->transport(), "local addition prepared against uncommitted topology");
+    }
+
     if (scenario == QLatin1String("destroy"))
         delete screen;
     else if (scenario == QLatin1String("remove"))
         screen->remove(J::Reason::Cancel);
     acknowledgeJingleTask(answer, peer, scenario != QLatin1String("error"));
-    if (scenario == QLatin1String("success")) {
+    if (scenario == QLatin1String("success") || unsent || queued) {
         check(waitFor([&]() { return configured->contains(screenName); }), "screen answer ACK did not start media");
         check(session.negotiatedGroupings().first().contents == members
                   && screenTransport->rtpAssociation() == anchorTransport->rtpAssociation()
@@ -510,6 +531,16 @@ static void exerciseScreenAnswer(const WireOffer &offer, TcpPortReserver *reserv
                   && network->generation.iceGeneration == initialGeneration.iceGeneration
                   && network->generation.dtlsEpoch == initialGeneration.dtlsEpoch,
               "screen acceptance allocated or restarted the established association");
+        if (unsent || queued) {
+            check(waitFor([&]() {
+                      return local && local->transport() && local->transport()->rtpAssociation();
+                  }),
+                  "local intention did not rebuild after the incoming extension committed");
+            check(local->transport()->rtpAssociation() == anchorTransport->rtpAssociation()
+                      && session.negotiatedGroupings().first().contents == members
+                      && icePad->d->liveAssociationCount() == 1,
+                  "resumed local addition did not reuse the newly committed BUNDLE");
+        }
     } else {
         QCoreApplication::processEvents(QEventLoop::AllEvents);
         check(!configured->contains(screenName) && !screenTransport->rtpAssociation()
@@ -1738,6 +1769,8 @@ int main(int argc, char **argv)
         exerciseScreenAnswer(videoOnlyOffer, &reserver, scenario);
         exerciseScreenAnswer(udpOffer, &reserver, scenario);
     }
+    exerciseScreenAnswer(audioOnlyOffer, &reserver, QStringLiteral("unsent-local"));
+    exerciseScreenAnswer(audioOnlyOffer, &reserver, QStringLiteral("queued-local"));
     exerciseScreenAnswer(offer, &reserver, QStringLiteral("success"), false);
     exerciseScreenAnswer(udpOffer, &reserver, QStringLiteral("success"), false);
     exerciseResponder(offer, &reserver, true);
