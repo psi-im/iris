@@ -257,7 +257,6 @@ jobs:
           set -euo pipefail
           qca_tag=$(jq -r '.qca.tag' dependencies.lock.json)
           qca_commit=$(jq -r '.qca.commit' dependencies.lock.json)
-          test "$qca_tag" = v3.2.0
           git clone --depth 1 --branch "$qca_tag" https://github.com/psi-im/qca.git qca-arch-src
           test "$(git -C qca-arch-src rev-parse HEAD)" = "$qca_commit"
 
