@@ -125,7 +125,7 @@ void exercise(bool packetMode, bool tampered, bool empty, int chunkSize = 7)
     while (receiver->bytesAvailable() > 0 || receiver->hasPendingDatagrams()) {
         if (packetMode) {
             const auto part = receiver->readDatagram().data();
-            check(part.size() == qMin(qsizetype(chunkSize), payload.size() - received.size()),
+            check(part.size() == qMin<qint64>(chunkSize, payload.size() - received.size()),
                   "JET changed the datagram boundary");
             received += part;
         } else
