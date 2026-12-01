@@ -23,7 +23,7 @@ class DependencyLock(unittest.TestCase):
         shutil.copyfile(ROOT / 'cmake/modules/IrisQCA.cmake', module)
         for name in ('JsonGet.cmake', 'json_get.py'):
             shutil.copyfile(ROOT / 'cmake/modules' / name, module.parent / name)
-        (self.root / 'CMakeLists.txt').write_text('''cmake_minimum_required(VERSION 3.11)
+        (self.root / 'CMakeLists.txt').write_text('''cmake_minimum_required(VERSION 3.19)
 project(lock_test LANGUAGES C CXX)
 set(QT_DEFAULT_MAJOR_VERSION 6)
 set(IRIS_BUNDLED_QCA ON)
