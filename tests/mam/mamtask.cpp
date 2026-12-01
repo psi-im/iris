@@ -651,12 +651,12 @@ int main(int argc, char **argv)
     // XEP-0431 is opt-in for the exact queried archive. A date-bounded
     // page without the extension remains available for client-side search.
     const auto start = QDateTime::fromString(QStringLiteral("2026-10-01T00:00:00Z"), Qt::ISODate);
-    const auto end = QDateTime::fromString(QStringLiteral("2026-10-31T00:00:00Z"), Qt::ISODate);
+    const auto searchEnd = QDateTime::fromString(QStringLiteral("2026-10-31T00:00:00Z"), Qt::ISODate);
     const auto term = QStringLiteral("one & two");
     const auto peer = Jid(QStringLiteral("bob@example.test"));
     const auto field = QStringLiteral("{urn:xmpp:fulltext:0}fulltext");
     MAMTask unsupportedSearch(c.rootTask());
-    unsupportedSearch.getBeforePage(peer, start, end, {}, 10, false, term);
+    unsupportedSearch.getBeforePage(peer, start, searchEnd, {}, 10, false, term);
     const int beforeSearch = stream.sent.size();
     unsupportedSearch.go();
     require(!unsupportedSearch.success() && stream.sent.size() == beforeSearch,
@@ -666,7 +666,7 @@ int main(int argc, char **argv)
     searchFeatures.addFeature(QStringLiteral("urn:xmpp:fulltext:0"));
     MAMTask search(c.rootTask()), ordinary(c.rootTask());
     search.setArchiveFeatures(searchFeatures);
-    search.getBeforePage(peer, start, end, QStringLiteral("older-than"), 10, false, term);
+    search.getBeforePage(peer, start, searchEnd, QStringLiteral("older-than"), 10, false, term);
     search.go();
     const auto searchIq = stream.sent.last();
     require(hasField(searchIq, field) && !hasField(searchIq, QStringLiteral("withtext"))
@@ -683,7 +683,7 @@ int main(int argc, char **argv)
     }
     require(exactTerm, "Search term was not encoded verbatim");
 
-    ordinary.getBeforePage(peer, start, end, {}, 10, false);
+    ordinary.getBeforePage(peer, start, searchEnd, {}, 10, false);
     ordinary.go();
     const auto ordinaryIq = stream.sent.last();
     require(!hasField(ordinaryIq, field) && qid(ordinaryIq) != qid(searchIq),
@@ -701,7 +701,7 @@ int main(int argc, char **argv)
     require(ordinary.success() && ordinary.nextCursor().isEmpty(), "Completed page has a continuation");
 
     MAMTask emptyPage(c.rootTask());
-    emptyPage.getBeforePage(peer, start, end, QStringLiteral("old"), 10, false);
+    emptyPage.getBeforePage(peer, start, searchEnd, QStringLiteral("old"), 10, false);
     emptyPage.go();
     fin(c, stream.sent.last(), QStringLiteral("alice@example.test"), QStringLiteral("older"), QStringLiteral("older"), false);
     require(emptyPage.success() && emptyPage.archive().isEmpty() && emptyPage.nextCursor() == QStringLiteral("older"),
@@ -709,7 +709,7 @@ int main(int argc, char **argv)
 
     MAMTask stalledSearch(c.rootTask());
     stalledSearch.setArchiveFeatures(searchFeatures);
-    stalledSearch.getBeforePage(peer, start, end, QStringLiteral("same"), 10, false, term);
+    stalledSearch.getBeforePage(peer, start, searchEnd, QStringLiteral("same"), 10, false, term);
     stalledSearch.go();
     fin(c, stream.sent.last(), QStringLiteral("alice@example.test"), QStringLiteral("same"), QStringLiteral("same"), false);
     require(!stalledSearch.success(), "Repeated detached cursor was accepted");
