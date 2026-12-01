@@ -432,6 +432,14 @@ void MAMTask::getBeforePage(const Jid &with, const QDateTime &from, const QDateT
     d->request            = std::move(request);
 }
 
+void MAMTask::getAfterPage(const Jid &with, const QDateTime &from, const QDateTime &to, const QString &after,
+                           int pageSize, bool allowMUCArchives, const QString &fullText)
+{
+    getBeforePage(with, from, to, after, pageSize, allowMUCArchives, fullText);
+    if (!d->progress.started)
+        d->request.backwards = false;
+}
+
 QString MAMTask::nextCursor() const { return d->progress.nextCursor; }
 
 void MAMTask::onGo()

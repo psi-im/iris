@@ -714,6 +714,20 @@ int main(int argc, char **argv)
     fin(c, stream.sent.last(), QStringLiteral("alice@example.test"), QStringLiteral("same"), QStringLiteral("same"), false);
     require(!stalledSearch.success(), "Repeated detached cursor was accepted");
 
+    MAMTask forwardContext(c.rootTask());
+    forwardContext.getAfterPage(peer, start, searchEnd, QStringLiteral("match"), 10, false);
+    forwardContext.go();
+    const auto contextIq = stream.sent.last();
+    require(rsm(contextIq).firstChildElement(QStringLiteral("after")).text() == QStringLiteral("match")
+                && rsm(contextIq).firstChildElement(QStringLiteral("before")).isNull()
+                && !hasField(contextIq, field),
+            "Forward context did not use the unfiltered RSM cursor");
+    result(c, contextIq, QStringLiteral("alice@example.test"), QStringLiteral("next-one"));
+    result(c, contextIq, QStringLiteral("alice@example.test"), QStringLiteral("next-two"));
+    fin(c, contextIq, QStringLiteral("alice@example.test"), QStringLiteral("next-one"), QStringLiteral("next-two"), false);
+    require(forwardContext.success() && forwardContext.nextCursor() == QStringLiteral("next-two"),
+            "Forward context did not continue from the last result");
+
     c.pushMessage()->unsubscribeMessage(&observer);
     return 0;
 }

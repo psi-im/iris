@@ -92,6 +92,9 @@ public:
     // The caller must discover fulltext support for the exact archive first.
     void getBeforePage(const Jid &with, const QDateTime &from, const QDateTime &to, const QString &before,
                        int pageSize, bool allowMUCArchives = true, const QString &fullText = {});
+    // Forward counterpart for detached context around an exact archive UID.
+    void getAfterPage(const Jid &with, const QDateTime &from, const QDateTime &to, const QString &after,
+                      int pageSize, bool allowMUCArchives = true, const QString &fullText = {});
     // RSM continuation of the last successful physical page (even if it
     // contained no usable messages). Empty on completion or unavailable.
     QString nextCursor() const;
