@@ -1,8 +1,8 @@
-cmake_minimum_required(VERSION 3.11.0)
+cmake_minimum_required(VERSION 3.19)
 
 set(IRIS_BUNDLED_QCA_GIT_REPOSITORY "https://github.com/psi-im/qca.git" CACHE STRING
     "Bundled QCA git repository")
-# Read the same lock used by CI; keep compatibility with CMake 3.11.
+# Read the same lock used by CI; use the native JSON reader.
 set(_iris_qca_lock_file "${CMAKE_CURRENT_LIST_DIR}/../../dependencies.lock.json")
 include("${CMAKE_CURRENT_LIST_DIR}/JsonGet.cmake")
 json_get(_iris_qca_commit "${_iris_qca_lock_file}" qca commit)
