@@ -31,23 +31,41 @@ runs:
     run: |
       set -euo pipefail
       sudo timeout 10m apt-get -o APT::Update::Error-Mode=any update
-      sudo timeout 10m apt-get install -y cmake ninja-build dpkg-dev qt6-base-dev zlib1g-dev libusrsctp-dev libomemo-c-dev
+      sudo timeout 10m apt-get install -y build-essential debhelper cmake ninja-build dpkg-dev pkgconf python3 qt6-base-dev zlib1g-dev libusrsctp-dev libomemo-c-dev
   - name: Install pinned QCA Debian packages
     uses: ./.github/actions/load-dependencies
     with:
       qca-asset: qca3-deb-${{ inputs.distribution }}.zip
       install-mode: apt
       qca-directory: qca-release
+  - name: Build and install locked JDNS packages
+    shell: bash
+    run: |
+      set -euo pipefail
+      jdns_commit=$(python3 -c 'import json; print(json.load(open("dependencies.lock.json"))["jdns"]["commit"])')
+      jdns_tag=$(python3 -c 'import json; print(json.load(open("dependencies.lock.json"))["jdns"]["tag"])')
+      git clone --branch "$jdns_tag" --depth 1 https://github.com/psi-im/jdns.git "$RUNNER_TEMP/iris-jdns"
+      cd "$RUNNER_TEMP/iris-jdns"
+      test "$(git rev-parse HEAD)" = "$jdns_commit"
+      # The first release predates Debian packaging. Use the reviewed packaging
+      # revision until a subsequent locked release includes these files.
+      if [[ ! -x debian/build-deb ]]; then
+        git fetch --depth 1 origin 2bbdddc98b384e985b332de9e6ce1faf1983edee
+        git archive FETCH_HEAD debian | tar -x
+      fi
+      DEB_BUILD_OPTIONS=parallel=4 debian/build-deb HEAD "$RUNNER_TEMP/jdns-debs"
+      sudo apt-get install -y "$RUNNER_TEMP/jdns-debs/"*.deb
   - name: Build native split deb packages
     shell: bash
     env:
-      IRIS_DEB_PROFILE: ${{ inputs.distribution }}
       IRIS_DEB_VERSION: ${{ inputs.version }}
-      IRIS_DEB_SCRIPT: ${{ github.action_path }}/../../../admin/debbuild.sh
+      IRIS_DEB_SCRIPT: ${{ github.action_path }}/../../../debian/build-deb
     run: |
-      bash "$IRIS_DEB_SCRIPT" --source "$GITHUB_WORKSPACE" \
-        --profile "$IRIS_DEB_PROFILE" --version "$IRIS_DEB_VERSION" \
-        --jobs 4 --output "$GITHUB_WORKSPACE/debs"
+      set -euo pipefail
+      DEB_BUILD_OPTIONS=parallel=4 "$IRIS_DEB_SCRIPT" HEAD "$GITHUB_WORKSPACE/debs"
+      # Keep the SDK archive self-contained for consumers that install all its
+      # Debian packages together. PPA packages resolve JDNS through APT instead.
+      cp "$RUNNER_TEMP/jdns-debs/"libjdns3_*.deb "$RUNNER_TEMP/jdns-debs/"libqjdns-qt6-3_*.deb debs/
   - name: Install package smoke test
     shell: bash
     run: |
