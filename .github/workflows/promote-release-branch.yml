@@ -6,10 +6,6 @@ name: Promote Iris release branch
 on:
   create:
 
-concurrency:
-  group: iris-release-promotion
-  cancel-in-progress: false
-
 permissions:
   contents: write
   actions: write
@@ -19,6 +15,9 @@ jobs:
   promote:
     if: >-
       (github.event_name == 'create' && github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release/v1'))
+    concurrency:
+      group: iris-release-promotion
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
