@@ -17,6 +17,11 @@ override_dh_auto_configure:
 # The library regression suite has its own CI workflows.
 override_dh_auto_test:
 
+override_dh_shlibdeps:
+	printf 'libqca3-qt6 3 libqca3-qt6-3 (>= %s)\n' "$(python3 -c 'import json; print(json.load(open("dependencies.lock.json"))["qca"]["minimum_version"])')" > debian/shlibs.local
+	printf 'libqjdns-qt6 3 libqjdns-qt6-3 (>= %s)\n' "$(python3 -c 'import json; print(json.load(open("dependencies.lock.json"))["jdns"]["minimum_version"])')" >> debian/shlibs.local
+	dh_shlibdeps
+	rm -f debian/shlibs.local
+
 override_dh_gencontrol:
-	dh_gencontrol -- -Viris:QcaMin="$$(python3 -c 'import json; print(json.load(open("dependencies.lock.json"))["qca"]["minimum_version"])')" \
-		-Viris:JDnsMin="$$(python3 -c 'import json; print(json.load(open("dependencies.lock.json"))["jdns"]["minimum_version"])')"
+	dh_gencontrol -- -Viris:QcaMin="$$(python3 -c 'import json; print(json.load(open("dependencies.lock.json"))["qca"]["minimum_version"])')"

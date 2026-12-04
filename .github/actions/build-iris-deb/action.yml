@@ -66,6 +66,11 @@ runs:
       # Keep the SDK archive self-contained for consumers that install all its
       # Debian packages together. PPA packages resolve JDNS through APT instead.
       cp "$RUNNER_TEMP/jdns-debs/"libjdns3_*.deb "$RUNNER_TEMP/jdns-debs/"libqjdns-qt6-3_*.deb debs/
+  - name: Verify actual Debian dependency metadata
+    shell: bash
+    env:
+      IRIS_DEB_CHECK: ${{ github.action_path }}/../../../debian/check-deps.py
+    run: python3 "$IRIS_DEB_CHECK" debs
   - name: Install package smoke test
     shell: bash
     run: |

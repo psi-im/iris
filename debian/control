@@ -9,7 +9,7 @@ Homepage: https://github.com/psi-im/iris
 
 Package: libiris-qt6-1
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}, libqca3-qt6-3 (>= ${iris:QcaMin}), libqjdns-qt6-3 (>= ${iris:JDnsMin})
+Depends: ${shlibs:Depends}, ${misc:Depends}
 Description: Iris Qt6 XMPP runtime library
  XMPP protocol, networking, encryption and Jingle support.
 
