@@ -5,13 +5,10 @@ name: Promote Iris release branch
 # branches, which do not necessarily generate a push event.
 on:
   create:
-  push:
-    branches:
-      - 'release/v1*'
 
 concurrency:
-  group: iris-release-promotion-${{ github.ref_name }}
-  cancel-in-progress: true
+  group: iris-release-promotion
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -22,7 +19,6 @@ jobs:
   promote:
     if: >-
       (github.event_name == 'create' && github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release/v1'))
-      || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/v1'))
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -40,6 +36,7 @@ jobs:
           fi
 
           release_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$RELEASE_BRANCH" --jq '.object.sha')
+          test "$release_sha" = "$GITHUB_SHA"
           RELEASE_SHA="$release_sha"
           required=(
             "Linux (qt5-qca2)"
@@ -129,6 +126,9 @@ jobs:
             echo "::error::Release CI did not complete successfully"
             exit 1
           fi
+
+          # Release branches are immutable requests, not moving integration branches.
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$RELEASE_BRANCH" --jq '.object.sha')" = "$RELEASE_SHA"
 
           # A second concurrent release attempt may already have created it.
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" > "$RUNNER_TEMP/existing-tag.json" 2>/dev/null; then
