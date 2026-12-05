@@ -140,6 +140,11 @@ public:
     StringMap     subjectMap() const;
     QString       body(const QString &lang = "") const;
     QString       body(const QLocale &lang) const;
+    bool          hasBody() const; // Includes an explicitly empty <body/>.
+    // XEP-0301 payload. Null if absent, duplicated or namespace-mismatched.
+    // Action/state policy belongs to the application, not the stanza parser.
+    QDomElement   rttPayload() const;
+    void          setRttPayload(const QDomElement &payload);
     QString       thread() const;
     Stanza::Error error() const;
 

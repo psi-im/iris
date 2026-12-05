@@ -714,6 +714,7 @@ public:
     bool          threadSend  = false;
     bool          pureSubject = false; // set during parsing is subject exists body doesn't
     StringMap     subject, body;
+    QDomElement   rttPayload;
     QString       thread;
     Stanza::Error error;
 
@@ -870,6 +871,20 @@ QString Message::body(const QString &lang) const
 //! \param lang - requested body's locale
 //! \note Returns first body if not found by locale.
 QString Message::body(const QLocale &lang) const { return body(lang.bcp47Name()); }
+
+bool Message::hasBody() const { return d && !d->body.isEmpty(); }
+
+QDomElement Message::rttPayload() const
+{
+    return d ? d->rttPayload.cloneNode(true).toElement() : QDomElement();
+}
+
+void Message::setRttPayload(const QDomElement &payload)
+{
+    const auto name = payload.localName().isEmpty() ? payload.tagName() : payload.localName();
+    MessageD()->rttPayload = payload.namespaceURI() == QLatin1String("urn:xmpp:rtt:0")
+            && name == QLatin1String("rtt") ? payload.cloneNode(true).toElement() : QDomElement();
+}
 
 //! \brief Return xhtml body.
 //!
@@ -1440,6 +1455,9 @@ Stanza Message::toStanza(Stream *stream, Jingle::Manager *jingleManager) const
         }
     }
 
+    if (!d->rttPayload.isNull())
+        s.appendChild(s.doc().importNode(d->rttPayload, true).toElement());
+
     if (d->stylingDisabled)
         s.appendChild(s.createElement(QStringLiteral("urn:xmpp:styling:0"), QStringLiteral("unstyled")));
 
@@ -1852,6 +1870,7 @@ bool Message::fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOf
 
     d->subject.clear();
     d->body.clear();
+    d->rttPayload = QDomElement();
     d->htmlElements.clear();
     d->thread = QString();
 
@@ -1863,6 +1882,7 @@ bool Message::fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOf
     bool         hasSubject         = false;
     int          jmiElementCount    = 0;
     int          occupantIdElements = 0;
+    int          rttElements        = 0;
     for (QDomElement e = root.firstChildElement(); !e.isNull(); e = e.nextSiblingElement()) {
         if (e.namespaceURI() == s.baseNS()) {
             if (e.tagName() == QLatin1String("subject")) {
@@ -1881,6 +1901,12 @@ bool Message::fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOf
                 hasBodyOrThread = true;
                 d->thread       = e.text();
             }
+        } else if (e.namespaceURI() == QLatin1String("urn:xmpp:rtt:0")
+                   && (e.localName().isEmpty() ? e.tagName() : e.localName()) == QLatin1String("rtt")) {
+            if (++rttElements == 1)
+                setRttPayload(e);
+            else
+                d->rttPayload = QDomElement();
         } else if (e.tagName() == QLatin1String("event")
                    && e.namespaceURI() == QLatin1String("http://jabber.org/protocol/pubsub#event")) {
             constexpr auto pubSubEventNs = "http://jabber.org/protocol/pubsub#event";
