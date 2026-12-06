@@ -96,9 +96,9 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
 
     // Attribute insertion order must not determine document equality.
-    QDomDocument first, second;
-    const auto firstRoot = xml(first, QStringLiteral("<r a='1' b='2'><c/></r>"));
-    auto secondRoot = xml(second, QStringLiteral("<r b='2' a='1'><c/></r>"));
+    QDomDocument attributeOrderA, attributeOrderB;
+    const auto firstRoot = xml(attributeOrderA, QStringLiteral("<r a='1' b='2'><c/></r>"));
+    auto secondRoot = xml(attributeOrderB, QStringLiteral("<r b='2' a='1'><c/></r>"));
     check(sameNode(firstRoot, secondRoot), "attribute order changed document equality");
     secondRoot.setAttribute(QStringLiteral("a"), QStringLiteral("different"));
     check(!sameNode(firstRoot, secondRoot), "attribute value difference was ignored");
