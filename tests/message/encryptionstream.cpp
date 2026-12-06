@@ -612,6 +612,12 @@ int main(int argc, char **argv)
 
     auto *stanzaOnly = manager.startSession(method.id(), EncryptionMethod::XmppStanza);
     check(stanzaOnly != nullptr, "Stanza-only session not created");
+    EncryptionContext fullContent;
+    fullContent.requireFullContent = true;
+    auto *unsupportedContent       = await(stanzaOnly->encrypt(signaling, fullContent));
+    check(!unsupportedContent->success() && unsupportedContent->error() == EncryptionJob::Error::Unsupported
+              && static_cast<StreamSession *>(stanzaOnly)->stanzaCalls == 0,
+          "Full-content stanza reached a backend without the required capability");
     auto *wrongCapability = stanzaOnly->encryptChunk(QByteArray("plain"));
     check(wrongCapability->isFinished() && !wrongCapability->success(),
           "Stream operation accepted on a stanza-only session");

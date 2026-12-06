@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#include <iris/xmpp_rtt.h>
 #include <iostream>
+#include <iris/xmpp_rtt.h>
 #include <random>
 #include <stdexcept>
 using namespace XMPP::Rtt;
-static int checks = 0;
+static int  checks = 0;
 static void check(bool passed, const char *description)
 {
     ++checks;
-    if (!passed) throw std::runtime_error(description);
+    if (!passed)
+        throw std::runtime_error(description);
 }
 static Packet textPacket(Event event, std::uint32_t seq, std::u32string text)
 {
@@ -32,8 +33,12 @@ int main()
         check(r.text() == U"recovered" && r.synchronized(), "reset replaces draft");
         check(r.receive(textPacket(Event::Edit, 99, U"duplicate")) == Result::OutOfSync, "duplicate rejected");
         r.receive(textPacket(Event::New, 0, U"AB"));
-        r.receive({ Event::Edit, 1, { { Kind::Insert, U"C", 99999, 1 }, { Kind::Insert, U"X", -2, 1 },
-                                    { Kind::Erase, {}, -1, 500 }, { Kind::Erase, {}, {}, -3 } } });
+        r.receive({ Event::Edit,
+                    1,
+                    { { Kind::Insert, U"C", 99999, 1 },
+                      { Kind::Insert, U"X", -2, 1 },
+                      { Kind::Erase, {}, -1, 500 },
+                      { Kind::Erase, {}, {}, -3 } } });
         check(r.text() == U"XABC", "clip positions and negative count");
         r.receive({ Event::Edit, 2, { { Kind::Erase, {}, 2, 99999 }, { Kind::Wait, {}, {}, 999999 } } });
         check(r.text() == U"BC", "excess erase and waits");
@@ -57,9 +62,13 @@ int main()
         check(!validText(std::u32string(1, char32_t(0))), "reject XML null");
 
         PlaybackReceiver playback;
-        const Packet timed { Event::New, 7, { { Kind::Insert, U"A", {}, 1 },
-            { Kind::Wait, {}, {}, 200 }, { Kind::Insert, U"\U0001f600", {}, 1 },
-            { Kind::Wait, {}, {}, 300 }, { Kind::Insert, U"B", {}, 1 } } };
+        const Packet     timed { Event::New,
+                             7,
+                                 { { Kind::Insert, U"A", {}, 1 },
+                                   { Kind::Wait, {}, {}, 200 },
+                                   { Kind::Insert, U"\U0001f600", {}, 1 },
+                                   { Kind::Wait, {}, {}, 300 },
+                                   { Kind::Insert, U"B", {}, 1 } } };
         check(playback.receive(timed, 1000) == Result::Applied && playback.text() == U"A", "timed first action");
         check(!playback.advance(1199) && playback.text() == U"A", "wait before second action");
         check(playback.advance(1200) && playback.text() == U"A\U0001f600", "wait boundary and Unicode");
@@ -85,34 +94,43 @@ int main()
         playback.receive({ Event::Cancel, 0, {} }, 6100);
         playback.advance(7000);
         check(playback.text().empty() && !playback.synchronized(), "cancel discards playback");
-        playback.receive(timed, 8000); playback.finish(); playback.advance(9000);
+        playback.receive(timed, 8000);
+        playback.finish();
+        playback.advance(9000);
         check(playback.text().empty(), "ordinary body discards playback");
-        playback.receive({ Event::New, 0, { { Kind::Wait, {}, {}, INT64_MAX },
-            { Kind::Insert, U"bounded", {}, 1 }, { Kind::Wait, {}, {}, INT64_MAX },
-            { Kind::Insert, U"!", {}, 1 } } }, 10000);
+        playback.receive({ Event::New,
+                           0,
+                           { { Kind::Wait, {}, {}, INT64_MAX },
+                             { Kind::Insert, U"bounded", {}, 1 },
+                             { Kind::Wait, {}, {}, INT64_MAX },
+                             { Kind::Insert, U"!", {}, 1 } } },
+                         10000);
         check(playback.text().empty(), "hostile wait does not block caller");
         playback.advance(10699);
         check(playback.text().empty(), "bounded wait remains scheduled");
         playback.advance(10700);
         check(playback.text() == U"bounded!", "total lag limited to transmission interval without overflow");
         playback.receive(timed, 11000);
-        Packet invalid { Event::Edit, 8, { { Kind::Insert, U"partial", {}, 1 },
-            { Kind::Insert, std::u32string(MaxText + 1, U'x'), {}, 1 } } };
+        Packet invalid { Event::Edit,
+                         8,
+                         { { Kind::Insert, U"partial", {}, 1 },
+                           { Kind::Insert, std::u32string(MaxText + 1, U'x'), {}, 1 } } };
         check(playback.receive(invalid, 11001) == Result::Rejected, "validate whole packet before scheduling");
         playback.advance(12000);
         check(playback.text() == U"A", "invalid packet cannot expose partial text or continue pending playback");
-        playback.receive({ Event::New, 0, { { Kind::Wait, {}, {}, -10 },
-            { Kind::Insert, U"immediate", {}, 1 } } }, 13000);
+        playback.receive({ Event::New, 0, { { Kind::Wait, {}, {}, -10 }, { Kind::Insert, U"immediate", {}, 1 } } },
+                         13000);
         check(playback.text() == U"immediate", "negative waits clipped to zero");
         Packet many { Event::Edit, 1, {} };
         many.actions.push_back({ Kind::Wait, {}, {}, 500 });
-        for (std::size_t i = 1; i < MaxActions; ++i) many.actions.push_back({ Kind::Erase, {}, 0, 0 });
+        for (std::size_t i = 1; i < MaxActions; ++i)
+            many.actions.push_back({ Kind::Erase, {}, 0, 0 });
         playback.receive(many, 13000);
         playback.receive(textPacket(Event::Edit, 2, U"!"), 13001);
         playback.receive(textPacket(Event::Edit, 3, U"!"), 13002);
         check(playback.text() == U"immediate!!", "queue overflow coalesces validated text");
 
-        Sender a(123), b(456);
+        Sender   a(123), b(456);
         Receiver atA, atB;
         check(!a.update(U"private", 0), "default opt out");
         a.setEnabled(false);
@@ -147,7 +165,8 @@ int main()
         a.setEnabled(true);
         p = a.update(U"fresh", 12000);
         check(p && p->event == Event::New, "policy change resets session");
-        a.finish(); atB.finish();
+        a.finish();
+        atB.finish();
         p = a.update(U"next", 12001);
         check(p && p->event == Event::New, "next committed message starts new");
         check(!a.update(std::u32string(MaxText + 1, U'x'), 13000), "sender text limit");
@@ -157,15 +176,17 @@ int main()
         boundaryReceiver.receive(*boundary.update(U"last", 0));
         p = boundary.update(U"first", 700);
         check(p && p->event == Event::Reset && p->sequence == 0, "sender resets at 31-bit boundary");
-        check(boundaryReceiver.receive(*p) == Result::Applied && boundaryReceiver.text() == U"first", "boundary recovery");
+        check(boundaryReceiver.receive(*p) == Result::Applied && boundaryReceiver.text() == U"first",
+              "boundary recovery");
 
         // Deterministic randomized editing covers replacement spans and Unicode
         // independently of the sender's diff: receiver must match the source.
-        Sender sender(987); Receiver receiver;
+        Sender   sender(987);
+        Receiver receiver;
         sender.setEnabled(true);
-        std::mt19937 random(301);
+        std::mt19937         random(301);
         const std::u32string alphabet = U"ab <>&\n\U0001f600\u0301\u05d0\u4e2d";
-        std::u32string source;
+        std::u32string       source;
         for (int i = 0; i < 10000; ++i) {
             const auto position = source.empty() ? 0 : random() % (source.size() + 1);
             if (!source.empty() && random() % 3 == 0)
@@ -173,7 +194,8 @@ int main()
             else
                 source.insert(position, 1, alphabet[random() % alphabet.size()]);
             auto packet = sender.update(source, std::int64_t(i) * SendInterval);
-            if (packet) check(receiver.receive(*packet) == Result::Applied, "random packet applies");
+            if (packet)
+                check(receiver.receive(*packet) == Result::Applied, "random packet applies");
             check(receiver.text() == source, "random source equals receiver");
         }
         std::cout << "PASS: " << checks << " checks; 10000 deterministic Unicode edits; two independent peers\n";
