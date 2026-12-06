@@ -335,6 +335,7 @@ public:
         localUser = IceAgent::randomCredential(4);
         localPass = IceAgent::randomCredential(22);
         if (localUser.size() != 4 || localPass.size() != 22) {
+            qCWarning(irisIce, "Cannot start ICE: random source failed to generate local credentials");
             localUser.clear();
             localPass.clear();
             state = Stopped;

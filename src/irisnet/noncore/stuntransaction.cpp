@@ -30,6 +30,7 @@
 #include <QMetaType>
 #include <QTime>
 #include <QTimer>
+#include <QDebug>
 #include <QtCrypto>
 
 Q_DECLARE_METATYPE(XMPP::StunTransaction::Error)
@@ -494,11 +495,14 @@ QByteArray StunTransactionPoolPrivate::generateId() const
 {
     for (int attempt = 0; attempt < 32; ++attempt) {
         const auto id = QCA::Random::randomArray(12).toByteArray();
-        if (id.size() != 12)
+        if (id.size() != 12) {
+            qWarning("STUN: random source failed to generate a transaction ID");
             return {};
+        }
         if (!idToTrans.contains(id))
             return id;
     }
+    qWarning("STUN: could not generate a unique transaction ID after 32 attempts");
     return {};
 }
 
