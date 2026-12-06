@@ -177,14 +177,14 @@ struct SPSS_VERSION {
     unsigned char method;
 };
 
-static int sps_get_version(QByteArray &from, SPSS_VERSION *s)
+static bool sps_get_version(QByteArray &from, SPSS_VERSION *s)
 {
     if (from.size() < 2)
-        return 0;
+        return false;
     QByteArray a = ByteStream::takeArray(from, 2);
     s->version   = static_cast<unsigned char>(a[0]);
     s->method    = static_cast<unsigned char>(a[1]);
-    return 1;
+    return true;
 }
 
 // authUsername
@@ -251,14 +251,14 @@ struct SPSS_AUTHUSERNAME {
     bool          success;
 };
 
-static int sps_get_authUsername(QByteArray &from, SPSS_AUTHUSERNAME *s)
+static bool sps_get_authUsername(QByteArray &from, SPSS_AUTHUSERNAME *s)
 {
     if (from.size() < 2)
-        return 0;
+        return false;
     QByteArray a = ByteStream::takeArray(from, 2);
     s->version   = static_cast<unsigned char>(a[0]);
     s->success   = (char)a[1] == 0;
-    return 1;
+    return true;
 }
 
 // connectRequest
@@ -614,7 +614,7 @@ void SocksClient::processOutgoing(const QByteArray &block)
 
     if (d->step == StepVersion) {
         SPSS_VERSION s;
-        if (sps_get_version(d->recvBuf, &s) == 1) {
+        if (sps_get_version(d->recvBuf, &s)) {
             if (s.version != 0x05 || s.method == 0xff) {
 #ifdef PROX_DEBUG
                 fprintf(stderr, "SocksClient: Method selection failed\n");
@@ -655,7 +655,7 @@ void SocksClient::processOutgoing(const QByteArray &block)
     if (d->step == StepAuth) {
         if (d->authMethod == AuthUsername) {
             SPSS_AUTHUSERNAME s;
-            if (sps_get_authUsername(d->recvBuf, &s) == 1) {
+            if (sps_get_authUsername(d->recvBuf, &s)) {
                 if (s.version != 0x01) {
                     resetConnection(true);
                     setError(ErrProxyNeg);
