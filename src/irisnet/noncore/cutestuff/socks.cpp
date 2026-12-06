@@ -341,6 +341,9 @@ static int sp_get_request(QByteArray &from, SPS_CONNREQ *s)
     int full_len = 4;
     if ((int)from.size() < full_len)
         return 0;
+    // RFC 1928: both request and reply use SOCKS5 and a zero reserved byte.
+    if (from.at(0) != 0x05 || from.at(2) != 0x00)
+        return -1;
 
     QString      host;
     QHostAddress addr;
@@ -372,6 +375,8 @@ static int sp_get_request(QByteArray &from, SPS_CONNREQ *s)
         quint8 a6[16];
         memcpy(a6, from.data() + 4, 16);
         addr.setAddress(a6);
+    } else {
+        return -1;
     }
 
     full_len += 2;
@@ -609,12 +614,7 @@ void SocksClient::processOutgoing(const QByteArray &block)
 
     if (d->step == StepVersion) {
         SPSS_VERSION s;
-        int          r = sps_get_version(d->recvBuf, &s);
-        if (r == -1) {
-            resetConnection(true);
-            setError(ErrProxyNeg);
-            return;
-        } else if (r == 1) {
+        if (sps_get_version(d->recvBuf, &s) == 1) {
             if (s.version != 0x05 || s.method == 0xff) {
 #ifdef PROX_DEBUG
                 fprintf(stderr, "SocksClient: Method selection failed\n");
@@ -655,12 +655,7 @@ void SocksClient::processOutgoing(const QByteArray &block)
     if (d->step == StepAuth) {
         if (d->authMethod == AuthUsername) {
             SPSS_AUTHUSERNAME s;
-            int               r = sps_get_authUsername(d->recvBuf, &s);
-            if (r == -1) {
-                resetConnection(true);
-                setError(ErrProxyNeg);
-                return;
-            } else if (r == 1) {
+            if (sps_get_authUsername(d->recvBuf, &s) == 1) {
                 if (s.version != 0x01) {
                     resetConnection(true);
                     setError(ErrProxyNeg);
