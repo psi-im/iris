@@ -1,6 +1,7 @@
 #include "iceagent.h"
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QtCrypto>
 
 namespace XMPP {
@@ -59,8 +60,10 @@ QString IceAgent::randomCredential(int len)
     if (len <= 0)
         return {};
     const auto bytes = QCA::Random::randomArray(len);
-    if (bytes.size() != len)
+    if (bytes.size() != len) {
+        qWarning("ICE: random source failed to generate %d credential bytes", len);
         return {};
+    }
 
     // RFC 8445 ice-char permits the complete 64-character alphabet.
     // Six bits per character, without modulo bias or scalar RNG failures.
