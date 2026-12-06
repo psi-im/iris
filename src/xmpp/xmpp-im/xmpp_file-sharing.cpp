@@ -632,6 +632,8 @@ std::optional<EncryptedPayload> encrypt(Cipher cipher, const QByteArray &plainte
     EncryptedPayload result;
     result.key = QCA::Random::randomArray(int(keySize(cipher))).toByteArray();
     result.iv  = QCA::Random::randomArray(int(ivSize(cipher))).toByteArray();
+    if (result.key.size() != keySize(cipher) || result.iv.size() != ivSize(cipher))
+        return std::nullopt;
 
     if (cipher == Cipher::Aes256CbcPkcs7) {
         QCA::Cipher qcaCipher(QStringLiteral("aes256"), QCA::Cipher::CBC, QCA::Cipher::PKCS7, QCA::Encode,

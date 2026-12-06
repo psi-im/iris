@@ -28,21 +28,6 @@ inline size_t qHash(const Foundation &f, size_t seed = 0)
     return qHash(f.baseAddr, seed) ^ qHash(f.stunServAddr, seed) ^ tmp;
 }
 
-static QChar randomPrintableChar()
-{
-    // 0-25 = a-z
-    // 26-51 = A-Z
-    // 52-61 = 0-9
-
-    uchar c = static_cast<uchar>(QCA::Random::randomChar() % 62);
-    if (c <= 25)
-        return QChar::fromLatin1('a' + c);
-    else if (c <= 51)
-        return QChar::fromLatin1('A' + (c - 26));
-    else
-        return QChar::fromLatin1('0' + (c - 52));
-}
-
 struct IceAgent::Private {
     QHash<Foundation, QString> foundations;
 };
@@ -61,10 +46,9 @@ QString IceAgent::foundation(IceComponent::CandidateType type, const QHostAddres
     Foundation f { type, baseAddr, stunServAddr, stunRequestProto };
     QString    ret = d->foundations.value(f);
     if (ret.isEmpty()) {
-        do {
-            ret = randomCredential(8);
-        } while (std::find_if(d->foundations.begin(), d->foundations.end(), [&](auto const &fp) { return fp == ret; })
-                 != d->foundations.end());
+        // Foundations group equivalent candidates; RFC 8445 does not
+        // require them to be random or secret.
+        ret = QString::number(d->foundations.size() + 1);
         d->foundations.insert(f, ret);
     }
     return ret;
@@ -72,10 +56,19 @@ QString IceAgent::foundation(IceComponent::CandidateType type, const QHostAddres
 
 QString IceAgent::randomCredential(int len)
 {
+    if (len <= 0)
+        return {};
+    const auto bytes = QCA::Random::randomArray(len);
+    if (bytes.size() != len)
+        return {};
+
+    // RFC 8445 ice-char permits the complete 64-character alphabet.
+    // Six bits per character, without modulo bias or scalar RNG failures.
+    static constexpr char alphabet[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/";
     QString out;
     out.reserve(len);
     for (int n = 0; n < len; ++n)
-        out += randomPrintableChar();
+        out += QLatin1Char(alphabet[static_cast<unsigned char>(bytes[n]) & 63]);
     return out;
 }
 
