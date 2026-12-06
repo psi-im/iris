@@ -17,6 +17,7 @@
 #include "xmpp_client.h"
 #include "xmpp_pubsub.h"
 #include "xmpp_sce.h"
+#include "xmpp_xmlcommon.h"
 #include "xmpp_serverinfomanager.h"
 
 #include <QtCrypto>
@@ -3355,6 +3356,7 @@ public:
         // A wire profile chosen explicitly (a reply, the caller's option) is kept.
         const bool legacyFallback = !groupchat && *protocolValue == OmemoProtocol::Omemo2 && !context.replyTo
             && !context.options.contains(QLatin1String(OmemoProtocolOption))
+            && directChildNS(xml, QStringLiteral("rtt"), QStringLiteral("urn:xmpp:rtt:0")).isNull()
             && available.testFlag(OmemoProtocol::Legacy);
         encryptWith(xml, *protocolValue, legacyFallback, context, job);
         return job;
@@ -3367,6 +3369,11 @@ public:
                      const EncryptionContext &context, EncryptionJob *job)
     {
         auto d = method_->d.get();
+        if (protocol == OmemoProtocol::Legacy
+            && !directChildNS(xml, QStringLiteral("rtt"), QStringLiteral("urn:xmpp:rtt:0")).isNull()) {
+            job->fail(EncryptionJob::Error::Unsupported, QStringLiteral("RTT requires OMEMO 2 stanza content encryption"));
+            return;
+        }
         if (protocol == OmemoProtocol::Legacy && localName(xml) != QLatin1String("message")) {
             job->fail(EncryptionJob::Error::Unsupported, QStringLiteral("Legacy OMEMO supports message stanzas only"));
             return;
@@ -3857,12 +3864,7 @@ public:
                 return job;
             }
             QDomDocument envelopeDocument;
-#if QT_VERSION < QT_VERSION_CHECK(6, 5, 0)
-            const bool envelopeParsed = envelopeDocument.setContent(envelopeBytes, true);
-#else
-            const auto envelopeParsed
-                = envelopeDocument.setContent(envelopeBytes, QDomDocument::ParseOption::UseNamespaceProcessing);
-#endif
+            const bool envelopeParsed = XMLHelper::parseDocumentPreservingWhitespace(envelopeDocument, envelopeBytes);
             if (!envelopeParsed) {
                 job->fail(EncryptionJob::Error::ProtocolError,
                           QStringLiteral("Decrypted OMEMO payload is not valid XML"));

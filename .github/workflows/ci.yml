@@ -96,8 +96,8 @@ jobs:
           # Enable tests after the normal library build, avoiding a build
           # of every regression binary as part of the default build target.
           cmake -S . -B build -DIRIS_BUILD_TESTS=ON
-          cmake --build build --parallel --target iris_muc_lifecycle_test iris_muc_omemo_test iris_mam_omemo_test omemo_jet_test omemo_dtls_test omemo_bundle_item_test message_carbons_test
-          ctest --test-dir build --output-on-failure -R '^(iris_muc_lifecycle|iris_muc_omemo|iris_mam_omemo|omemo_jet|omemo_dtls|omemo_bundle_item|message_carbons)$'
+          cmake --build build --parallel --target iris_muc_lifecycle_test iris_muc_omemo_test iris_mam_omemo_test omemo_jet_test omemo_dtls_test omemo_bundle_item_test message_carbons_test message_rttomemo_test
+          ctest --test-dir build --output-on-failure -R '^(iris_muc_lifecycle|iris_muc_omemo|iris_mam_omemo|omemo_jet|omemo_dtls|omemo_bundle_item|message_carbons|message_rttomemo)$'
 
       - name: Compile installed CMake consumer
         shell: bash

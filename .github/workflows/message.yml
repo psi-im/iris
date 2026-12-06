@@ -71,6 +71,7 @@ jobs:
       - name: Build message regressions
         run: |
           cmake --build build-message --parallel 4 --target \
+            message_rtt_test message_xmlwhitespace_test \
             message_stanzaids_test message_delay_test message_replies_test \
             message_occupantids_test message_mds_test message_moderation_test \
             message_moderation_metadata_test message_simsfallback_test \
