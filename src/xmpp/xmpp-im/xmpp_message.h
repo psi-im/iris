@@ -27,6 +27,7 @@
 #include <iris/xmpp-im/xmpp_receipts.h>
 #include <iris/xmpp-im/xmpp_reference.h>
 #include <iris/xmpp-im/xmpp_rosterx.h>
+#include <iris/xmpp-im/xmpp_rtt.h>
 #include <iris/xmpp-im/xmpp_url.h>
 
 #include <QDomElement>
@@ -141,10 +142,11 @@ public:
     QString       body(const QString &lang = "") const;
     QString       body(const QLocale &lang) const;
     bool          hasBody() const; // Includes an explicitly empty <body/>.
-    // XEP-0301 payload. Null if absent, duplicated or namespace-mismatched.
-    // Action/state policy belongs to the application, not the stanza parser.
-    QDomElement   rttPayload() const;
-    void          setRttPayload(const QDomElement &payload);
+    // Self-contained XEP-0301 value. XML is handled only at the stanza boundary.
+    std::optional<Rtt::Packet> rtt() const;
+    void                       setRtt(Rtt::Event event, std::uint32_t sequence, const std::vector<Rtt::Action> &actions,
+                                      const std::u32string &id = {});
+    void                       clearRtt();
     QString       thread() const;
     Stanza::Error error() const;
 

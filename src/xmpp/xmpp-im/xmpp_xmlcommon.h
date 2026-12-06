@@ -77,7 +77,8 @@ namespace XMLHelper {
 
 // For decrypted extension payloads, whitespace-only text is user content (for
 // example XEP-0301 <t> </t>), not ignorable document formatting.
-bool parseDocumentPreservingWhitespace(QDomDocument &document, const QByteArray &xml);
+bool parseDocumentPreservingWhitespace(QDomDocument &document, const QByteArray &xml, int maxBytes = 0,
+                                       int maxDepth = 0, int maxNodes = 0);
 
 // Parse XMPP XML with namespace processing under both Qt 5 and Qt 6.
 // Qt 6.5 replaced the bool overload with ParseOptions/ParseResult.

@@ -27,6 +27,7 @@
 #include "xmpp_forwarding.h"
 #include "xmpp_ibb.h"
 #include "xmpp_reference.h"
+#include "xmpp_rtt_xml_p.h"
 #include "xmpp_xmlcommon.h"
 
 #include <QList>
@@ -714,7 +715,7 @@ public:
     bool          threadSend  = false;
     bool          pureSubject = false; // set during parsing is subject exists body doesn't
     StringMap     subject, body;
-    QDomElement   rttPayload;
+    std::optional<Rtt::Packet> rtt;
     QString       thread;
     Stanza::Error error;
 
@@ -874,17 +875,24 @@ QString Message::body(const QLocale &lang) const { return body(lang.bcp47Name())
 
 bool Message::hasBody() const { return d && !d->body.isEmpty(); }
 
-QDomElement Message::rttPayload() const
+std::optional<Rtt::Packet> Message::rtt() const { return d ? d->rtt : std::nullopt; }
+
+void Message::setRtt(Rtt::Event event, std::uint32_t sequence, const std::vector<Rtt::Action> &actions,
+                     const std::u32string &id)
 {
-    return d ? d->rttPayload.cloneNode(true).toElement() : QDomElement();
+    Rtt::Packet   packet { event, sequence, actions, id };
+    Rtt::Receiver validator;
+    // Edit packets need a previous baseline; validate their action data against a fresh one.
+    auto validation = packet;
+    if (validation.event == Rtt::Event::Edit)
+        validation.event = Rtt::Event::Reset;
+    if (event == Rtt::Event::Unknown || validator.receive(validation) == Rtt::Result::Rejected || !Rtt::validText(id))
+        MessageD()->rtt.reset();
+    else
+        MessageD()->rtt = std::move(packet);
 }
 
-void Message::setRttPayload(const QDomElement &payload)
-{
-    const auto name = payload.localName().isEmpty() ? payload.tagName() : payload.localName();
-    MessageD()->rttPayload = payload.namespaceURI() == QLatin1String("urn:xmpp:rtt:0")
-            && name == QLatin1String("rtt") ? payload.cloneNode(true).toElement() : QDomElement();
-}
+void Message::clearRtt() { MessageD()->rtt.reset(); }
 
 //! \brief Return xhtml body.
 //!
@@ -1455,8 +1463,8 @@ Stanza Message::toStanza(Stream *stream, Jingle::Manager *jingleManager) const
         }
     }
 
-    if (!d->rttPayload.isNull())
-        s.appendChild(s.doc().importNode(d->rttPayload, true).toElement());
+    if (d->rtt)
+        s.appendChild(Rtt::toXml(s.doc(), *d->rtt));
 
     if (d->stylingDisabled)
         s.appendChild(s.createElement(QStringLiteral("urn:xmpp:styling:0"), QStringLiteral("unstyled")));
@@ -1870,7 +1878,7 @@ bool Message::fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOf
 
     d->subject.clear();
     d->body.clear();
-    d->rttPayload = QDomElement();
+    d->rtt.reset();
     d->htmlElements.clear();
     d->thread = QString();
 
@@ -1904,9 +1912,9 @@ bool Message::fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOf
         } else if (e.namespaceURI() == QLatin1String("urn:xmpp:rtt:0")
                    && (e.localName().isEmpty() ? e.tagName() : e.localName()) == QLatin1String("rtt")) {
             if (++rttElements == 1)
-                setRttPayload(e);
+                d->rtt = Rtt::fromXml(e);
             else
-                d->rttPayload = QDomElement();
+                d->rtt.reset();
         } else if (e.tagName() == QLatin1String("event")
                    && e.namespaceURI() == QLatin1String("http://jabber.org/protocol/pubsub#event")) {
             constexpr auto pubSubEventNs = "http://jabber.org/protocol/pubsub#event";

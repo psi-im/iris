@@ -25,20 +25,40 @@ int main(int argc, char **argv)
     const auto payload = QStringLiteral("<r:rtt xmlns:r='urn:xmpp:rtt:0' event='new' seq='7'><r:t> </r:t></r:rtt>");
     const auto message = parse(payload);
     check(!message.hasBody(), "RTT draft is not a body");
-    check(message.rttPayload().firstChildElement().text() == QStringLiteral(" "), "Iris dropped RTT whitespace");
-    check(message.toStanza(&endpoint.stream).element().elementsByTagNameNS(QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt")).size() == 1,
-          "RTT serialization lost payload");
-    check(parse(payload + payload).rttPayload().isNull(), "Multiple RTT elements accepted");
-    check(parse(QStringLiteral("<rtt xmlns='foreign' seq='1'/>" )).rttPayload().isNull(), "Wrong namespace accepted");
+    check(message.rtt() && message.rtt()->actions.at(0).text == U" ",
+          "Iris dropped RTT whitespace or retained source DOM");
+    const auto serialized = message.toStanza(&endpoint.stream);
+    check(serialized.element().elementsByTagNameNS(QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt")).size() == 1,
+          "RTT serialization depended on destroyed parser, event and source stanza");
+    check(!parse(payload + payload).rtt(), "Multiple RTT elements accepted");
+    check(!parse(QStringLiteral("<rtt xmlns='foreign' seq='1'/>")).rtt(), "Wrong namespace accepted");
     check(parse(QStringLiteral("<body/>" )).hasBody(), "Explicit empty body was lost");
+    Message independent;
+    {
+        QDomDocument source;
+        check(source.setContent(QStringLiteral("<message xmlns='jabber:client'><rtt xmlns='urn:xmpp:rtt:0' event='new' "
+                                               "seq='12'><t>owned</t></rtt></message>"),
+                                true),
+              "Cannot construct ownership fixture");
+        auto sourceStanza = Stanza::fromXml(source.documentElement());
+        check(independent.fromStanza(sourceStanza), "Cannot parse scoped source stanza");
+    }
+    check(independent.rtt() && independent.rtt()->actions.at(0).text == U"owned",
+          "RTT referenced a destroyed document or stanza");
+    check(!independent.toStanza(&endpoint.stream).isNull(), "Cannot serialize after source document destruction");
     auto copy = message;
-    check(copy == message, "Message must retain Iris explicit-sharing semantics");
-    auto supplied = message.rttPayload();
-    copy.setRttPayload(supplied);
-    supplied.setAttribute(QStringLiteral("seq"), QStringLiteral("99"));
-    check(message.rttPayload().attribute(QStringLiteral("seq")) == QStringLiteral("7"), "Setter retained mutable caller DOM");
-    auto edited = message.rttPayload(); edited.setAttribute(QStringLiteral("seq"), QStringLiteral("99"));
-    check(message.rttPayload().attribute(QStringLiteral("seq")) == QStringLiteral("7"), "Caller mutated Message payload");
-    copy.setRttPayload(QDomElement());
-    check(copy.rttPayload().isNull() && message.rttPayload().isNull(), "RTT setter changed Iris Message sharing semantics");
+    auto supplied = *message.rtt();
+    copy.setRtt(supplied.event, supplied.sequence, supplied.actions, supplied.id);
+    supplied.actions.at(0).text = U"mutated";
+    auto edited                 = *message.rtt();
+    edited.sequence             = 99;
+    check(message.rtt()->sequence == 7 && message.rtt()->actions.at(0).text == U" ", "Caller mutated Message value");
+    copy.clearRtt();
+    check(!copy.rtt() && !message.rtt(), "RTT setter changed Iris explicit-sharing semantics");
+    Message generated;
+    generated.setRtt(Rtt::Event::New, 42,
+                     { { Rtt::Kind::Insert, U"A\U0001f600B", {}, 1 }, { Rtt::Kind::Wait, {}, {}, 200 } }, U"optional");
+    check(generated.rtt() && generated.rtt()->sequence == 42 && generated.rtt()->id == U"optional", "Typed API failed");
+    generated.setRtt(Rtt::Event::New, Rtt::MaxSequence + 1, {});
+    check(!generated.rtt(), "Invalid sequence accepted by typed API");
 }

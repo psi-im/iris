@@ -18,6 +18,7 @@
  */
 
 #include "xmpp_xmlcommon.h"
+#include "../xmpp-core/xmlstreamdom_p.h"
 
 #include "xmpp_stanza.h"
 
@@ -30,50 +31,10 @@
 #include <QStringList>
 #include <QXmlStreamReader>
 
-bool XMLHelper::parseDocumentPreservingWhitespace(QDomDocument &document, const QByteArray &xml)
+bool XMLHelper::parseDocumentPreservingWhitespace(QDomDocument &document, const QByteArray &xml, int maxBytes,
+                                                  int maxDepth, int maxNodes)
 {
-    // QDomDocument before Qt 6.5 has no PreserveSpacingOnlyNodes option.
-    // Read stream tokens on every supported version so whitespace and restricted
-    // XML validation behave identically, including on Qt 5 and Qt 6.4.
-    document.clear();
-    QXmlStreamReader reader(xml);
-    QDomNode current;
-    while (!reader.atEnd()) {
-        const auto token = reader.readNext();
-        if (token == QXmlStreamReader::DTD || token == QXmlStreamReader::EntityReference) {
-            document.clear(); return false;
-        }
-        if (token == QXmlStreamReader::StartElement) {
-            auto element = document.createElementNS(reader.namespaceUri().toString(), reader.qualifiedName().toString());
-            for (const auto &ns : reader.namespaceDeclarations()) {
-                const auto name = ns.prefix().isEmpty() ? QStringLiteral("xmlns")
-                    : QStringLiteral("xmlns:") + ns.prefix().toString();
-                element.setAttribute(name, ns.namespaceUri().toString());
-            }
-            for (const auto &attribute : reader.attributes()) {
-                if (attribute.namespaceUri().isEmpty())
-                    element.setAttribute(attribute.qualifiedName().toString(), attribute.value().toString());
-                else
-                    element.setAttributeNS(attribute.namespaceUri().toString(), attribute.qualifiedName().toString(),
-                                           attribute.value().toString());
-            }
-            current = current.isNull() ? document.appendChild(element) : current.appendChild(element);
-            if (current.isNull()) { document.clear(); return false; }
-        } else if (token == QXmlStreamReader::EndElement) {
-            current = current.parentNode();
-        } else if (token == QXmlStreamReader::Characters && !current.isNull() && !current.isDocument()) {
-            current.appendChild(document.createTextNode(reader.text().toString()));
-        } else if (token == QXmlStreamReader::Comment) {
-            const auto node = document.createComment(reader.text().toString());
-            if (current.isNull()) document.appendChild(node); else current.appendChild(node);
-        } else if (token == QXmlStreamReader::ProcessingInstruction) {
-            const auto node = document.createProcessingInstruction(reader.processingInstructionTarget().toString(),
-                                                                   reader.processingInstructionData().toString());
-            if (current.isNull()) document.appendChild(node); else current.appendChild(node);
-        }
-    }
-    if (reader.hasError() || document.documentElement().isNull()) { document.clear(); return false; }
-    return true;
+    return XMPP::XmlStreamDom::parseDocument(document, xml, maxBytes, maxDepth, maxNodes);
 }
 
 //----------------------------------------------------------------------------

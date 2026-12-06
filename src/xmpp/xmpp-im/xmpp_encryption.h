@@ -98,6 +98,8 @@ public:
     QByteArray  senderKey;
     bool        protocolOnly = false;
     QVariantMap details;
+    // True only for authenticated extension content, excluding server-processed hints.
+    bool fullContentAuthenticated = false;
 };
 
 /**
@@ -117,6 +119,7 @@ public:
     QList<Jid>                        recipients;
     std::optional<EncryptionMetadata> replyTo;
     QVariantMap                       options;
+    bool requireFullContent = false; // Sticky per stanza: body-only profiles/fallback are forbidden.
     // Historical replay may update cryptographic receive state, but must not
     // acknowledge old key exchanges or send ratchet heartbeat messages.
     bool isArchiveReplay() const { return options.value(QStringLiteral("archiveReplay")).toBool(); }
@@ -235,12 +238,13 @@ class EncryptionMethod : public QObject {
 public:
     enum class Availability { Unknown, Available, Unavailable };
     enum Capability {
-        XmppStanza  = 0x1, /**< XML stanza/SCE style encryption. */
-        DataMessage = 0x2, /**< An independent byte message, processed at once. */
-        DataStream  = 0x4, /**< Incremental stream/keying adapter. */
-        Groupchat   = 0x8, /**< Groupchat stanza encryption; combine with XmppStanza. */
-        TextBodyOnly = 0x10, /**< Cannot protect standalone non-text message notifications. */
-        PlaintextDeliveryReceipts = 0x20 /**< Protocol explicitly permits unencrypted live delivery receipts. */
+        XmppStanza                = 0x1,  /**< XML stanza/SCE style encryption. */
+        DataMessage               = 0x2,  /**< An independent byte message, processed at once. */
+        DataStream                = 0x4,  /**< Incremental stream/keying adapter. */
+        Groupchat                 = 0x8,  /**< Groupchat stanza encryption; combine with XmppStanza. */
+        TextBodyOnly              = 0x10, /**< Cannot protect standalone non-text message notifications. */
+        PlaintextDeliveryReceipts = 0x20, /**< Protocol explicitly permits unencrypted live delivery receipts. */
+        FullContent = 0x40 /**< Honors EncryptionContext::requireFullContent without body-only fallback. */
     };
     Q_DECLARE_FLAGS(Capabilities, Capability)
 

@@ -3355,8 +3355,7 @@ public:
         }
         // A wire profile chosen explicitly (a reply, the caller's option) is kept.
         const bool legacyFallback = !groupchat && *protocolValue == OmemoProtocol::Omemo2 && !context.replyTo
-            && !context.options.contains(QLatin1String(OmemoProtocolOption))
-            && directChildNS(xml, QStringLiteral("rtt"), QStringLiteral("urn:xmpp:rtt:0")).isNull()
+            && !context.options.contains(QLatin1String(OmemoProtocolOption)) && !context.requireFullContent
             && available.testFlag(OmemoProtocol::Legacy);
         encryptWith(xml, *protocolValue, legacyFallback, context, job);
         return job;
@@ -3369,9 +3368,9 @@ public:
                      const EncryptionContext &context, EncryptionJob *job)
     {
         auto d = method_->d.get();
-        if (protocol == OmemoProtocol::Legacy
-            && !directChildNS(xml, QStringLiteral("rtt"), QStringLiteral("urn:xmpp:rtt:0")).isNull()) {
-            job->fail(EncryptionJob::Error::Unsupported, QStringLiteral("RTT requires OMEMO 2 stanza content encryption"));
+        if (protocol == OmemoProtocol::Legacy && context.requireFullContent) {
+            job->fail(EncryptionJob::Error::Unsupported,
+                      QStringLiteral("This stanza requires full-content encryption; body-only fallback is forbidden"));
             return;
         }
         if (protocol == OmemoProtocol::Legacy && localName(xml) != QLatin1String("message")) {
@@ -3942,6 +3941,13 @@ public:
             }
             emit method_->trustChanged(sender.bare(), wireIdentity, d->newIdentityTrust);
         }
+        if (protocol == OmemoProtocol::Legacy || protocolOnly) {
+            const auto unprotected
+                = childElementsByTagNameNS(restoredStanza, QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt"));
+            for (int i = 0; i < unprotected.count(); ++i)
+                restoredStanza.removeChild(unprotected.item(i));
+        }
+        metadata.fullContentAuthenticated = protocol == OmemoProtocol::Omemo2 && !protocolOnly;
         metadata.senderKey    = wireIdentity;
         metadata.protocolOnly = protocolOnly;
         metadata.details.insert(QStringLiteral("trustLevel"),
@@ -4075,7 +4081,8 @@ QString                        OmemoEncryption::id() const { return methodId(); 
 QString                        OmemoEncryption::name() const { return QStringLiteral("OMEMO"); }
 EncryptionMethod::Capabilities OmemoEncryption::capabilities() const
 {
-    return supportedProtocols().testFlag(OmemoProtocol::Omemo2) ? XmppStanza | Groupchat : Capabilities(XmppStanza);
+    return supportedProtocols().testFlag(OmemoProtocol::Omemo2) ? XmppStanza | Groupchat | FullContent
+                                                                : Capabilities(XmppStanza);
 }
 
 EncryptionMethod::GroupchatRequirements OmemoEncryption::groupchatRequirements() const

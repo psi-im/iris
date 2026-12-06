@@ -18,6 +18,7 @@
  */
 
 #include "parser.h"
+#include "xmlstreamdom_p.h"
 
 #include <queue>
 
@@ -166,6 +167,7 @@ public:
     bool                  readerStarted  = false;
     std::queue<Event>     events;
     QString               streamQName;
+    QXmlStreamNamespaceDeclarations streamNamespaces;
 
     void pushDataToReader()
     {
@@ -197,35 +199,24 @@ public:
         auto    ns   = reader.namespaceUri().toString();
         QString name = reader.name().toString();
         if (streamOpened) {
-            QDomElement newEl;
-            if (ns.isEmpty())
-                newEl = doc.createElement(name);
-            else
-                newEl = doc.createElementNS(ns, name);
+            auto newEl = XmlStreamDom::startElement(doc, reader, false);
             if (curElement.isNull()) {
+                for (const auto &binding : streamNamespaces) {
+                    const auto key = binding.prefix().isEmpty()
+                        ? QStringLiteral("xmlns")
+                        : QStringLiteral("xmlns:") + binding.prefix().toString();
+                    if (!newEl.hasAttribute(key))
+                        newEl.setAttribute(key, binding.namespaceUri().toString());
+                }
                 curElement = newEl;
                 element    = newEl;
             } else {
                 curElement = curElement.appendChild(newEl).toElement();
             }
-
-            const auto &attrs = reader.attributes();
-            for (auto const &a : attrs) {
-                QDomAttr da;
-                if (a.namespaceUri().isEmpty())
-                    da = doc.createAttribute(a.name().toString());
-                else
-                    da = doc.createAttributeNS(a.namespaceUri().toString(), a.name().toString());
-                da.setPrefix(a.prefix().toString());
-                da.setValue(a.value().toString());
-                if (a.namespaceUri().isEmpty())
-                    curElement.setAttributeNode(da);
-                else
-                    curElement.setAttributeNodeNS(da);
-            }
         } else {
             Event e;
             streamQName = reader.qualifiedName().toString();
+            streamNamespaces = reader.namespaceDeclarations();
             e.setDocumentOpen(ns, name, streamQName, reader.attributes(), reader.namespaceDeclarations());
             events.push(e);
             streamOpened = true;
@@ -242,7 +233,7 @@ public:
         }
         Q_ASSERT_X(!curElement.isNull(), "xml parser", "XML reader hasn't reported error for invalid element close");
         Q_ASSERT_X(
-            curElement.namespaceURI() == reader.namespaceUri() && curElement.tagName() == reader.name(), "xml parser",
+            curElement.namespaceURI() == reader.namespaceUri() && curElement.localName() == reader.name(), "xml parser",
             qPrintable(
                 QString("XML reader hasn't reported open/close tags mismatch. expected close for <%1 xmlns=\"%2\"> "
                         "but got close for <%3 xmlns=\"%4\">")
@@ -279,8 +270,7 @@ public:
                 qWarning("Text node out of element (ignored): %s", qPrintable(reader.text().toString()));
             return;
         }
-        auto node = doc.createTextNode(reader.text().toString());
-        curElement.appendChild(node);
+        XmlStreamDom::text(doc, curElement, reader);
     }
 
     void collectEvents()
