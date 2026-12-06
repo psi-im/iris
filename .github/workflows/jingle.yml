@@ -102,12 +102,6 @@ jobs:
       - name: Test
         run: ctest --test-dir build-jingle --output-on-failure -j1
 
-      - name: Diagnose SXE serialization order
-        env:
-          IRIS_SXE_SERIALIZATION_DIAGNOSTIC: '1'
-        run: |
-          ctest --test-dir build-jingle -V --no-tests=error -R '^jingle_sxedocument$' --repeat until-fail:32
-
 
   transport-sanitizers:
     needs: select-tests

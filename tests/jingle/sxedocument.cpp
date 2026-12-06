@@ -5,7 +5,6 @@
 
 #include <QCoreApplication>
 #include <QDomDocument>
-#include <QTextStream>
 
 using namespace XMPP::Jingle::SXE;
 
@@ -176,29 +175,7 @@ int main(int argc, char **argv)
     check(joinerPath.attribute(QStringLiteral("href")) == image, "split character data was not reassembled");
     Document late;
     importState(late, host);
-    const auto actual = late.document().documentElement();
-    const auto expected = host.document().documentElement();
-    // Re-run the previous string comparison as a diagnostic, without
-    // conflating XML attribute order with differences in document content.
-    if (qEnvironmentVariableIsSet("IRIS_SXE_SERIALIZATION_DIAGNOSTIC")) {
-        QString actualXml, expectedXml;
-        QTextStream actualStream(&actualXml), expectedStream(&expectedXml);
-        actual.save(actualStream, -1);
-        expected.save(expectedStream, -1);
-        if (actualXml != expectedXml) {
-            qsizetype offset = 0;
-            while (offset < qMin(actualXml.size(), expectedXml.size())
-                   && actualXml.at(offset) == expectedXml.at(offset))
-                ++offset;
-            qInfo("Old SXE comparison diverged at offset %lld; structural equality: %s",
-                  static_cast<long long>(offset), sameNode(actual, expected) ? "true" : "false");
-            qInfo("Imported: %.160s", qPrintable(actualXml.mid(offset, 160)));
-            qInfo("Original: %.160s", qPrintable(expectedXml.mid(offset, 160)));
-        } else {
-            qInfo("Old SXE comparison matched");
-        }
-    }
-    check(sameNode(actual, expected), "snapshot with split data diverged");
+    check(sameNode(late.document().documentElement(), host.document().documentElement()), "snapshot with split data diverged");
     Link fromLate(late);
     late.setAttribute(late.document().documentElement().lastChildElement(), QStringLiteral("href"),
                       QStringLiteral("x"));
