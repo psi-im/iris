@@ -137,6 +137,7 @@ public:
     void           sendMessage(Message &);
     EncryptionJob *sendMessageEncrypted(Message &, const QString &methodId, const EncryptionContext &);
     EncryptionJob *sendMessageEncrypted(Message &, EncryptedSession *session);
+    EncryptionJob *sendMessageEncrypted(Message &, EncryptedSession *session, const EncryptionContext &operation);
     void           sendSubscription(const Jid &, const QString &, const QString &nick = QString());
     void           setPresence(const Status &);
 

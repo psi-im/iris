@@ -172,6 +172,25 @@ static EncryptionJob *unsupportedJob(QObject *parent)
     return job;
 }
 
+QDomDocument EncryptedSession::bodyOnlyMessage(const QDomElement &xml)
+{
+    const auto name = xml.localName().isEmpty() ? xml.tagName() : xml.localName();
+    if (name != QLatin1String("message"))
+        return {};
+    QDomDocument result;
+    auto message = result.importNode(xml, false).toElement();
+    result.appendChild(message);
+    const auto body = xml.firstChildElement(QStringLiteral("body"));
+    if (body.isNull() || body.text().isEmpty())
+        return {};
+    message.appendChild(result.importNode(body, true));
+    for (auto child = xml.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
+        if (child.namespaceURI() == QLatin1String("urn:xmpp:hints"))
+            message.appendChild(result.importNode(child, true));
+    }
+    return result;
+}
+
 EncryptionJob *EncryptedSession::doEncrypt(const QDomElement &, const EncryptionContext &)
 {
     return unsupportedJob(this);
