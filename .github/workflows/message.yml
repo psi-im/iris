@@ -5,6 +5,10 @@ on:
     paths:
       - 'src/xmpp/xmpp-im/types.cpp'
       - 'src/xmpp/xmpp-im/xmpp_message.h'
+      - 'src/xmpp/xmpp-im/xmpp_rtt*'
+      - 'src/xmpp/xmpp-im/xmpp_xmlcommon*'
+      - 'src/xmpp/xmpp-core/parser.cpp'
+      - 'src/xmpp/xmpp-core/parser.h'
       - 'src/xmpp/xmpp-im/xmpp_forwarding.cpp'
       - 'src/xmpp/xmpp-im/xmpp_tasks.cpp'
       - 'src/xmpp/xmpp-im/xmpp_reference.cpp'
@@ -15,6 +19,10 @@ on:
     paths:
       - 'src/xmpp/xmpp-im/types.cpp'
       - 'src/xmpp/xmpp-im/xmpp_message.h'
+      - 'src/xmpp/xmpp-im/xmpp_rtt*'
+      - 'src/xmpp/xmpp-im/xmpp_xmlcommon*'
+      - 'src/xmpp/xmpp-core/parser.cpp'
+      - 'src/xmpp/xmpp-core/parser.h'
       - 'src/xmpp/xmpp-im/xmpp_forwarding.cpp'
       - 'src/xmpp/xmpp-im/xmpp_tasks.cpp'
       - 'src/xmpp/xmpp-im/xmpp_reference.cpp'
@@ -71,6 +79,7 @@ jobs:
       - name: Build message regressions
         run: |
           cmake --build build-message --parallel 4 --target \
+            message_rtt_test message_rttcore_test message_xmlwhitespace_test \
             message_stanzaids_test message_delay_test message_replies_test \
             message_occupantids_test message_mds_test message_moderation_test \
             message_moderation_metadata_test message_simsfallback_test \

@@ -191,6 +191,7 @@ EncryptionJob *EncryptedSession::doDecryptChunk(const QByteArray &, bool) { retu
 static EncryptionContext effectiveContext(const EncryptionContext &session, const EncryptionContext &operation)
 {
     EncryptionContext result = session;
+    result.requireFullContent = session.requireFullContent || operation.requireFullContent;
     if (!operation.recipients.isEmpty())
         result.recipients = operation.recipients;
     if (operation.replyTo)
@@ -204,7 +205,16 @@ EncryptionJob *EncryptedSession::encrypt(const QDomElement &xml, const Encryptio
 {
     if (d->closing || (d->capabilitiesConfigured && !d->requestedCapabilities.testFlag(EncryptionMethod::XmppStanza)))
         return unsupportedJob(parent() ? parent() : this);
-    return track(doEncrypt(xml, effectiveContext(d->context, operation)));
+    auto context = effectiveContext(d->context, operation);
+    if (context.requireFullContent) {
+        // The manager owns the method's capabilities; do not cache them in
+        // each session. Unknown or unregistered methods must fail closed.
+        const auto *manager = qobject_cast<EncryptionManager *>(parent());
+        const auto *method = manager ? manager->method(d->methodId) : nullptr;
+        if (!method || !method->capabilities().testFlag(EncryptionMethod::FullContent))
+            return unsupportedJob(parent() ? parent() : this);
+    }
+    return track(doEncrypt(xml, context));
 }
 
 EncryptionJob *EncryptedSession::decrypt(const QDomElement &xml, const EncryptionContext &operation)
@@ -422,7 +432,9 @@ EncryptedSession *EncryptionManager::startSession(const QString &methodId, Encry
         || (method->capabilities() & capabilities) != capabilities)
         return nullptr;
 
-    auto *session = method->startSession(capabilities, context);
+    auto sessionContext = context;
+    sessionContext.requireFullContent |= capabilities.testFlag(EncryptionMethod::FullContent);
+    auto *session = method->startSession(capabilities, sessionContext);
     if (!session)
         return nullptr;
     if (session->methodId() != methodId) {
