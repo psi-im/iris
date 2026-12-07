@@ -27,15 +27,20 @@ int main(int argc, char **argv)
     };
     const auto payload = QStringLiteral("<r:rtt xmlns:r='urn:xmpp:rtt:0' event='new' seq='7'><r:t> </r:t></r:rtt>");
     const auto message = parse(payload);
-    check(!message.hasBody(), "RTT draft is not a body");
+    check(message.body().isNull(), "RTT draft is not a body");
     check(message.rtt() && message.rtt()->actions.at(0).text == U" ",
           "Iris dropped RTT whitespace or retained source DOM");
     const auto serialized = message.toStanza(&endpoint.stream);
     check(serialized.element().elementsByTagNameNS(QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt")).size() == 1,
           "RTT serialization depended on destroyed parser, event and source stanza");
-    check(!parse(payload + payload).rtt(), "Multiple RTT elements accepted");
+    const auto duplicate = parse(payload + QStringLiteral("<rtt xmlns='urn:xmpp:rtt:0' seq='99'><t>extra</t></rtt>")).rtt();
+    check(duplicate && duplicate->sequence == 7 && duplicate->actions.at(0).text == U" ",
+          "An extra RTT element replaced the first valid packet");
+    const auto recovered = parse(QStringLiteral("<rtt xmlns='urn:xmpp:rtt:0' seq='invalid'/>") + payload).rtt();
+    check(recovered && recovered->sequence == 7, "Invalid RTT prevented parsing a subsequent valid packet");
     check(!parse(QStringLiteral("<rtt xmlns='foreign' seq='1'/>")).rtt(), "Wrong namespace accepted");
-    check(parse(QStringLiteral("<body/>")).hasBody(), "Explicit empty body was lost");
+    const auto emptyBody = parse(QStringLiteral("<body/>")).body();
+    check(emptyBody.isEmpty() && !emptyBody.isNull(), "Explicit empty body was lost");
     Message independent;
     {
         QDomDocument source;

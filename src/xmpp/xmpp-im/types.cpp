@@ -873,8 +873,6 @@ QString Message::body(const QString &lang) const
 //! \note Returns first body if not found by locale.
 QString Message::body(const QLocale &lang) const { return body(lang.bcp47Name()); }
 
-bool Message::hasBody() const { return d && !d->body.isEmpty(); }
-
 std::optional<Rtt::Packet> Message::rtt() const { return d ? d->rtt : std::nullopt; }
 
 void Message::setRtt(Rtt::Event event, std::uint32_t sequence, const std::vector<Rtt::Action> &actions,
@@ -1885,7 +1883,6 @@ bool Message::fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOf
     bool         hasSubject         = false;
     int          jmiElementCount    = 0;
     int          occupantIdElements = 0;
-    int          rttElements        = 0;
     for (QDomElement e = root.firstChildElement(); !e.isNull(); e = e.nextSiblingElement()) {
         if (e.namespaceURI() == s.baseNS()) {
             if (e.tagName() == QLatin1String("subject")) {
@@ -1905,10 +1902,8 @@ bool Message::fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOf
                 d->thread       = e.text();
             }
         } else if (isElementNS(e, QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt"))) {
-            if (++rttElements == 1)
+            if (!d->rtt)
                 d->rtt = Rtt::fromXml(e);
-            else
-                d->rtt.reset();
         } else if (e.tagName() == QLatin1String("event")
                    && e.namespaceURI() == QLatin1String("http://jabber.org/protocol/pubsub#event")) {
             constexpr auto pubSubEventNs = "http://jabber.org/protocol/pubsub#event";

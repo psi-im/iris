@@ -141,7 +141,6 @@ public:
     StringMap     subjectMap() const;
     QString       body(const QString &lang = "") const;
     QString       body(const QLocale &lang) const;
-    bool          hasBody() const; // Includes an explicitly empty <body/>.
     // Self-contained XEP-0301 value. XML is handled only at the stanza boundary.
     std::optional<Rtt::Packet> rtt() const;
     void                       setRtt(Rtt::Event event, std::uint32_t sequence, const std::vector<Rtt::Action> &actions,

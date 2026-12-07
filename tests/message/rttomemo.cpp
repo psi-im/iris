@@ -68,7 +68,7 @@ int main(int argc, char **argv)
             check(metadata
                       && metadata->details.value(QStringLiteral("omemoProtocol")).toString() == QLatin1String("omemo2"),
                   "RTT lost authenticated OMEMO 2 delivery metadata");
-            check(m.wasEncrypted() && !m.hasBody(), "Bodyless encrypted RTT misclassified");
+            check(m.wasEncrypted() && m.body().isNull(), "Bodyless encrypted RTT misclassified");
             const auto rtt = m.rtt();
             check(metadata->fullContentAuthenticated, "Missing full-content authentication contract");
             check(rtt && rtt->sequence == 7, "RTT payload lost after SCE restore");
