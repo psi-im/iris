@@ -251,55 +251,62 @@ void getErrorFromElement(const QDomElement &e, const QString &baseNS, int *code,
         *str = err.toString();
 }
 
+QString XMLHelper::elementNamespace(const QDomElement &element)
+{
+    if (!element.namespaceURI().isEmpty())
+        return element.namespaceURI();
+
+    const auto name = element.tagName();
+    const auto prefix = name.contains(QLatin1Char(':')) ? name.section(QLatin1Char(':'), 0, 0) : QString();
+    if (prefix == QLatin1String("xml"))
+        return QStringLiteral("http://www.w3.org/XML/1998/namespace");
+    const auto declaration = XMPP::XmlStreamDom::declarationName(prefix);
+    for (auto node = element; !node.isNull(); node = node.parentNode().toElement()) {
+        if (node.hasAttribute(declaration))
+            return node.attribute(declaration);
+        if (node.prefix() == prefix && !node.namespaceURI().isEmpty())
+            return node.namespaceURI();
+        const auto attrs = node.attributes();
+        for (int i = 0; !prefix.isEmpty() && i < attrs.count(); ++i) {
+            const auto attr = attrs.item(i).toAttr();
+            if (attr.prefix() == prefix && !attr.namespaceURI().isEmpty())
+                return attr.namespaceURI();
+        }
+    }
+    // Historically Iris permits unqualified constructed message/IQ elements.
+    return prefix.isEmpty() ? QStringLiteral("jabber:client") : QString();
+}
+
 QDomElement addCorrectNS(const QDomElement &e)
 {
-    int x;
+    auto doc = e.ownerDocument();
+    const auto ns = XMLHelper::elementNamespace(e);
+    auto result = ns.isEmpty() ? doc.createElement(e.tagName()) : doc.createElementNS(ns, e.tagName());
 
-    // grab child nodes
-    /*QDomDocumentFragment frag = e.ownerDocument().createDocumentFragment();
-    QDomNodeList nl = e.childNodes();
-    for(x = 0; x < nl.count(); ++x)
-        frag.appendChild(nl.item(x).cloneNode());*/
-
-    // find from this to parent closest node with xmlns/namespaceURI
-    QDomNode       n     = e;
-    static QString xmlns = QStringLiteral("xmlns");
-    while (!n.isNull() && !n.toElement().hasAttribute(xmlns) && n.toElement().namespaceURI().isEmpty())
-        n = n.parentNode();
-    QString ns;
-    if (n.isNull() || !n.toElement().hasAttribute(xmlns)) { // if not found or it's namespaceURI
-        if (n.toElement().namespaceURI().isEmpty()) { // if nothing found, then use default jabber:client namespace
-            ns = "jabber:client";
-        } else {
-            ns = n.toElement().namespaceURI();
-        }
-    } else { // if found node with xmlns
-        ns = n.toElement().attribute(xmlns);
-    }
-    // at this point `ns` is either detected namespace of `e` or jabber:client
-    // make a new node
-    QDomElement i = e.ownerDocument().createElementNS(ns, e.tagName());
-
-    // copy attributes
-    QDomNamedNodeMap al = e.attributes();
-    for (x = 0; x < al.count(); ++x) {
-        QDomAttr a = al.item(x).toAttr();
-        if (a.name() != xmlns)
-            i.setAttributeNodeNS(a.cloneNode().toAttr());
-    }
-
-    // copy children
-    QDomNodeList nl = e.childNodes();
-    for (x = 0; x < nl.count(); ++x) {
-        QDomNode n = nl.item(x);
-        if (n.isElement())
-            i.appendChild(addCorrectNS(n.toElement()));
+    const auto attrs = e.attributes();
+    for (int i = 0; i < attrs.count(); ++i) {
+        const auto attr = attrs.item(i).toAttr();
+        const auto name = attr.nodeName();
+        if (name == QLatin1String("xmlns") || name.startsWith(QLatin1String("xmlns:")))
+            continue;
+        if (attr.namespaceURI().isEmpty())
+            result.setAttribute(name, attr.value());
         else
-            i.appendChild(n.cloneNode());
+            result.setAttributeNS(attr.namespaceURI(), name, attr.value());
     }
-
-    // i.appendChild(frag);
-    return i;
+    // Preserve explicit declarations not emitted by QDom, including a
+    // default namespace undeclaration on an unqualified child.
+    for (int i = 0; i < attrs.count(); ++i) {
+        const auto attr = attrs.item(i).toAttr();
+        const auto name = attr.nodeName();
+        if (name == QLatin1String("xmlns"))
+            XMPP::XmlStreamDom::addDeclaration(result, QString(), attr.value());
+        else if (name.startsWith(QLatin1String("xmlns:")))
+            XMPP::XmlStreamDom::addDeclaration(result, name.mid(6), attr.value());
+    }
+    for (auto child = e.firstChild(); !child.isNull(); child = child.nextSibling())
+        result.appendChild(child.isElement() ? QDomNode(addCorrectNS(child.toElement())) : child.cloneNode());
+    return result;
 }
 
 //----------------------------------------------------------------------------

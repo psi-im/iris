@@ -73,8 +73,6 @@ namespace {
 
     QDomElement normalizedElement(const QDomElement &source)
     {
-        if (!source.namespaceURI().isEmpty())
-            return source;
         return addCorrectNS(source);
     }
 

@@ -27,19 +27,7 @@ namespace {
             ? element.tagName().section(QLatin1Char(':'), -1) : element.localName();
         if (name != QLatin1String("rtt"))
             return false;
-        const auto ns = QStringLiteral("urn:xmpp:rtt:0");
-        if (element.namespaceURI() == ns)
-            return true;
-        const auto prefix = element.prefix().isEmpty() && element.tagName().contains(QLatin1Char(':'))
-            ? element.tagName().section(QLatin1Char(':'), 0, 0) : element.prefix();
-        const auto declaration = prefix.isEmpty() ? QStringLiteral("xmlns") : QStringLiteral("xmlns:") + prefix;
-        for (auto parent = element; !parent.isNull(); parent = parent.parentNode().toElement()) {
-            if (parent.hasAttribute(declaration))
-                return parent.attribute(declaration) == ns;
-            if (parent.prefix() == prefix && !parent.namespaceURI().isEmpty())
-                return parent.namespaceURI() == ns;
-        }
-        return false;
+        return XMLHelper::elementNamespace(element) == QLatin1String("urn:xmpp:rtt:0");
     }
 
     QString trustKey(const QString &methodId, const Jid &owner, const QByteArray &keyId)

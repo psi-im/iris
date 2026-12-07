@@ -60,6 +60,26 @@ int main(int argc, char **argv)
         serialized.readNext();
     check(!serialized.hasError(), "Stream DOM serialized duplicate namespace declarations");
 
+    QDomDocument raw;
+    auto rawMessage = raw.createElement(QStringLiteral("message"));
+    raw.appendChild(rawMessage);
+    rawMessage.setAttribute(QStringLiteral("xmlns:r"), QStringLiteral("urn:xmpp:rtt:0"));
+    auto rawRtt = raw.createElement(QStringLiteral("r:rtt"));
+    rawMessage.appendChild(rawRtt);
+    auto rawText = raw.createElement(QStringLiteral("r:t"));
+    rawText.appendChild(raw.createTextNode(QStringLiteral(" ")));
+    rawRtt.appendChild(rawText);
+    const auto normalized = addCorrectNS(rawMessage);
+    check(normalized.firstChildElement().namespaceURI() == QLatin1String("urn:xmpp:rtt:0")
+              && normalized.firstChildElement().firstChildElement().namespaceURI() == QLatin1String("urn:xmpp:rtt:0"),
+          "Legacy DOM prefix normalization failed");
+    QDomDocument normalizedDocument;
+    normalizedDocument.appendChild(normalizedDocument.importNode(normalized, true));
+    QXmlStreamReader normalizedXml(normalizedDocument.toByteArray(-1));
+    while (!normalizedXml.atEnd())
+        normalizedXml.readNext();
+    check(!normalizedXml.hasError(), "Normalized DOM has duplicate namespace declarations");
+
     // Namespaces used only in QName values must survive both SCE boundaries,
     // even if an untrusted outer stanza binds the same prefix differently.
     QDomDocument input;
