@@ -8,7 +8,6 @@
  */
 
 #include "xmpp_encryption.h"
-#include "xmpp_xmlcommon.h"
 
 #include <QPointer>
 #include <QSet>
@@ -27,7 +26,9 @@ namespace {
             ? element.tagName().section(QLatin1Char(':'), -1) : element.localName();
         if (name != QLatin1String("rtt"))
             return false;
-        return XMLHelper::elementNamespace(element) == QLatin1String("urn:xmpp:rtt:0");
+        // The legacy createElement()/xmlns form is ambiguous until namespace
+        // normalization. Treat all namespace-blind RTT candidates as sensitive.
+        return element.namespaceURI().isEmpty() || element.namespaceURI() == QLatin1String("urn:xmpp:rtt:0");
     }
 
     QString trustKey(const QString &methodId, const Jid &owner, const QByteArray &keyId)

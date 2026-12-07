@@ -75,13 +75,6 @@ QDomElement addCorrectNS(const QDomElement &e);
 
 namespace XMLHelper {
 
-// For decrypted extension payloads, whitespace-only text is user content (for
-// example XEP-0301 <t> </t>), not ignorable document formatting.
-bool parseDocumentPreservingWhitespace(QDomDocument &document, const QByteArray &xml);
-void inheritNamespaces(const QDomElement &source, QDomElement &target);
-// Resolve legacy namespace-blind DOM using its in-scope bindings.
-QString elementNamespace(const QDomElement &element);
-
 // Parse XMPP XML with namespace processing under both Qt 5 and Qt 6.
 // Qt 6.5 replaced the bool overload with ParseOptions/ParseResult.
 // The explicit bool return also works with Qt 6.5's explicit conversion.

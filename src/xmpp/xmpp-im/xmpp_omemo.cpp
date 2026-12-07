@@ -17,7 +17,7 @@
 #include "xmpp_client.h"
 #include "xmpp_pubsub.h"
 #include "xmpp_sce.h"
-#include "xmpp_xmlcommon.h"
+#include "../xmpp-core/parser.h"
 #include "xmpp_serverinfomanager.h"
 
 #include <QtCrypto>
@@ -3862,9 +3862,8 @@ public:
                 job->fail(EncryptionJob::Error::AuthenticationFailed, cryptoError);
                 return job;
             }
-            QDomDocument envelopeDocument;
-            const bool envelopeParsed = XMLHelper::parseDocumentPreservingWhitespace(envelopeDocument, envelopeBytes);
-            if (!envelopeParsed) {
+            const auto envelopeDocument = Parser::parseDocument(envelopeBytes);
+            if (envelopeDocument.documentElement().isNull()) {
                 job->fail(EncryptionJob::Error::ProtocolError,
                           QStringLiteral("Decrypted OMEMO payload is not valid XML"));
                 return job;

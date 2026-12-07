@@ -52,11 +52,10 @@ namespace {
         const auto attrs = source.attributes();
         for (int i = 0; i < attrs.count(); ++i) {
             const auto attr = attrs.item(i).toAttr();
-            if (attr.isNull() || attr.nodeName() == QLatin1String("xmlns")
-                || attr.nodeName().startsWith(QLatin1String("xmlns:")))
+            if (attr.isNull() || attr.name() == QLatin1String("xmlns"))
                 continue;
             if (!attr.namespaceURI().isEmpty())
-                target.setAttributeNS(attr.namespaceURI(), attr.nodeName(), attr.value());
+                target.setAttributeNS(attr.namespaceURI(), attr.name(), attr.value());
             else
                 target.setAttribute(attr.name(), attr.value());
         }
@@ -73,6 +72,8 @@ namespace {
 
     QDomElement normalizedElement(const QDomElement &source)
     {
+        if (!source.namespaceURI().isEmpty())
+            return source;
         return addCorrectNS(source);
     }
 
@@ -227,11 +228,10 @@ StanzaContentEncryption::prepare(const QDomElement &stanza, const Profile &profi
 
     for (auto child = stanza.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
         const auto normalized = normalizedElement(child);
-        const bool serverVisible = isServerProcessedElement(normalized);
-        auto &doc = serverVisible ? prepared.outerDocument : prepared.envelopeDocument;
-        auto imported = doc.importNode(normalized, true).toElement();
-        XMLHelper::inheritNamespaces(child, imported);
-        (serverVisible ? outer : content).appendChild(imported);
+        if (isServerProcessedElement(normalized))
+            outer.appendChild(prepared.outerDocument.importNode(normalized, true));
+        else
+            content.appendChild(prepared.envelopeDocument.importNode(normalized, true));
     }
 
     if (profile.affixes.testFlag(RandomPadding)) {
@@ -316,11 +316,8 @@ std::optional<QDomDocument> StanzaContentEncryption::restore(const QDomElement &
     // stanza. This deliberately drops attacker-injected sensitive plaintext.
     for (auto child = encryptedOuter.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
         const auto normalized = normalizedElement(child);
-        if (isServerProcessedElement(normalized)) {
-            auto imported = result.importNode(normalized, true).toElement();
-            XMLHelper::inheritNamespaces(child, imported);
-            root.appendChild(imported);
-        }
+        if (isServerProcessedElement(normalized))
+            root.appendChild(result.importNode(normalized, true));
     }
 
     const auto content = directChildNS(envelope, QStringLiteral("content"), QLatin1String(SceNs));
@@ -329,9 +326,7 @@ std::optional<QDomDocument> StanzaContentEncryption::restore(const QDomElement &
             continue; // XEP-0420 requires name+namespace identification.
         if (isServerProcessedElement(child))
             continue; // Never trust server-only elements from encrypted content.
-        auto imported = result.importNode(child, true).toElement();
-        XMLHelper::inheritNamespaces(child, imported);
-        root.appendChild(imported);
+        root.appendChild(result.importNode(child, true));
     }
 
     return result;

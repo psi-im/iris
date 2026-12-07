@@ -18,7 +18,6 @@
  */
 
 #include "parser.h"
-#include "xmlstreamdom_p.h"
 
 #include <queue>
 
@@ -167,7 +166,7 @@ public:
     bool                  readerStarted  = false;
     std::queue<Event>     events;
     QString               streamQName;
-    QXmlStreamNamespaceDeclarations streamNamespaces;
+    bool                  documentMode = false;
 
     void pushDataToReader()
     {
@@ -199,18 +198,36 @@ public:
         auto    ns   = reader.namespaceUri().toString();
         QString name = reader.name().toString();
         if (streamOpened) {
-            auto newEl = XmlStreamDom::startElement(doc, reader, false);
+            QDomElement newEl;
+            const auto qName = documentMode ? reader.qualifiedName().toString() : name;
+            if (ns.isEmpty())
+                newEl = doc.createElement(qName);
+            else
+                newEl = doc.createElementNS(ns, qName);
             if (curElement.isNull()) {
-                XmlStreamDom::addDeclarations(newEl, streamNamespaces);
                 curElement = newEl;
                 element    = newEl;
             } else {
                 curElement = curElement.appendChild(newEl).toElement();
             }
+
+            const auto &attrs = reader.attributes();
+            for (auto const &a : attrs) {
+                QDomAttr da;
+                if (a.namespaceUri().isEmpty())
+                    da = doc.createAttribute(a.name().toString());
+                else
+                    da = doc.createAttributeNS(a.namespaceUri().toString(), a.name().toString());
+                da.setPrefix(a.prefix().toString());
+                da.setValue(a.value().toString());
+                if (a.namespaceUri().isEmpty())
+                    curElement.setAttributeNode(da);
+                else
+                    curElement.setAttributeNodeNS(da);
+            }
         } else {
             Event e;
             streamQName = reader.qualifiedName().toString();
-            streamNamespaces = reader.namespaceDeclarations();
             e.setDocumentOpen(ns, name, streamQName, reader.attributes(), reader.namespaceDeclarations());
             events.push(e);
             streamOpened = true;
@@ -228,7 +245,7 @@ public:
         Q_ASSERT_X(!curElement.isNull(), "xml parser", "XML reader hasn't reported error for invalid element close");
         Q_ASSERT_X(
             curElement.namespaceURI() == reader.namespaceUri()
-                && (curElement.localName().isEmpty() ? curElement.tagName() : curElement.localName()) == reader.name(), "xml parser",
+                && curElement.tagName() == (documentMode ? reader.qualifiedName() : reader.name()), "xml parser",
             qPrintable(
                 QString("XML reader hasn't reported open/close tags mismatch. expected close for <%1 xmlns=\"%2\"> "
                         "but got close for <%3 xmlns=\"%4\">")
@@ -265,7 +282,8 @@ public:
                 qWarning("Text node out of element (ignored): %s", qPrintable(reader.text().toString()));
             return;
         }
-        XmlStreamDom::text(doc, curElement, reader);
+        auto node = doc.createTextNode(reader.text().toString());
+        curElement.appendChild(node);
     }
 
     void collectEvents()
@@ -278,7 +296,10 @@ public:
                 handleEndElement();
             } else if (tt == QXmlStreamReader::Characters) {
                 handleText();
-            } else if (tt == QXmlStreamReader::DTD || tt == QXmlStreamReader::EntityReference) {
+            } else if (documentMode && tt == QXmlStreamReader::EndDocument) {
+                return;
+            } else if (tt == QXmlStreamReader::DTD || tt == QXmlStreamReader::EntityReference
+                       || (documentMode && tt == QXmlStreamReader::ProcessingInstruction)) {
                 // RFC 6120 restricted XML. Never expand a DTD or terminate a
                 // debug build with an assertion on untrusted stream input.
                 Event e;
@@ -315,6 +336,25 @@ public:
         return e;
     }
 };
+
+QDomDocument Parser::parseDocument(const QByteArray &xml)
+{
+    Private parser;
+    parser.documentMode = true;
+    // Treat the document element as an ordinary stanza, not a stream root.
+    // Feed the complete input directly, including possible invalid trailing
+    // bytes, rather than applying the incremental transport's tag buffering.
+    parser.streamOpened = true;
+    parser.reader.addData(xml);
+    parser.collectEvents();
+    if (parser.reader.hasError() || parser.reader.tokenType() != QXmlStreamReader::EndDocument
+        || parser.events.size() != 1 || parser.events.front().type() != Event::Element)
+        return {};
+    // The element already belongs to this document; attaching it does not
+    // clone or import the tree. QDomDocument is explicitly shared.
+    parser.doc.appendChild(parser.events.front().element());
+    return parser.doc;
+}
 
 Parser::Parser() { reset(); }
 
