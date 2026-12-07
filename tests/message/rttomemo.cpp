@@ -50,7 +50,10 @@ int main(int argc, char **argv)
         auto *session = sender.client.encryptionManager()->startSession(OmemoEncryption::methodId(),
                                                                         EncryptionMethod::XmppStanza, context);
         check(session, "RTT encryption session missing");
-        auto *job = wait(session->encrypt(plain, context), alice, bob);
+        // Low-level session users specify the required protection explicitly.
+        auto protectedContext = context;
+        protectedContext.requireFullContent = true;
+        auto *job = wait(session->encrypt(plain, protectedContext), alice, bob);
         check(job->success(), "Cannot encrypt RTT with OMEMO 2");
         const auto wire = job->stanza();
         check(wire.elementsByTagNameNS(QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt")).isEmpty(),
@@ -91,7 +94,10 @@ int main(int argc, char **argv)
         check(received, "Encrypted RTT did not reach normal Message delivery");
 
         context.options.insert(QStringLiteral("omemoProtocol"), QStringLiteral("legacy"));
-        auto *legacy = wait(session->encrypt(plain, context), alice, bob);
+        // Both Client entry points must infer the message policy even when
+        // the caller has not set requireFullContent.
+        auto *legacy = wait(sender.client.sendMessageEncrypted(message, OmemoEncryption::methodId(), context),
+                            alice, bob);
         check(!legacy->success() && legacy->error() == EncryptionJob::Error::Unsupported,
               "Legacy OMEMO must fail closed rather than expose RTT");
 
@@ -102,10 +108,13 @@ int main(int argc, char **argv)
         auto blindRtt = blind.createElement(QStringLiteral("rtt"));
         blindRtt.setAttribute(QStringLiteral("xmlns"), ns);
         blindMessage.appendChild(blindRtt);
-        auto *blindLegacy = wait(session->encrypt(blindMessage, context), alice, bob);
+        auto *blindLegacy = wait(sender.client.sendEncrypted(blindMessage, session, context), alice, bob);
         check(!blindLegacy->success() && blindLegacy->error() == EncryptionJob::Error::Unsupported,
               "Namespace-blind RTT could leak through legacy OMEMO");
 
+        auto *rawLegacy = wait(sender.client.sendEncrypted(plain, session, context), alice, bob);
+        check(!rawLegacy->success() && rawLegacy->error() == EncryptionJob::Error::Unsupported,
+              "Client raw XML send omitted full-content policy");
         QObject::disconnect(&recipient.client, nullptr, &observer, nullptr);
         Message bodyOnly(recipient.jid);
         bodyOnly.setFrom(sender.jid);

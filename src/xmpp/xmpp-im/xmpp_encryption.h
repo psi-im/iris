@@ -99,7 +99,8 @@ public:
     bool        protocolOnly = false;
     QVariantMap details;
     // True only for authenticated extension content, excluding server-processed hints.
-    // EncryptedSession removes sensitive RTT extensions when this is false.
+    // When false, successful decryption does not authenticate outer extensions.
+    // The protocol layer must not interpret such extensions as protected content.
     bool fullContentAuthenticated = false;
 };
 
@@ -195,6 +196,10 @@ public:
     // Validate session state, track jobs, and dispatch to protocol implementations.
     // Per-operation context is merged with the long-lived peer context.
     // Concurrent jobs never modify the session's base context.
+    // Low-level XML callers must specify requireFullContent for sensitive
+    // extension content. Client::sendEncrypted derives known message policy.
+    // Raw decryption results may include unauthenticated outer extensions;
+    // inspect metadata().fullContentAuthenticated before interpreting them.
     EncryptionJob *encrypt(const QDomElement &xml, const EncryptionContext &operation = {});
     EncryptionJob *decrypt(const QDomElement &xml, const EncryptionContext &operation = {});
     EncryptionJob *encrypt(const QByteArray &data);

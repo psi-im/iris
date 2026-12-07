@@ -783,7 +783,11 @@ bool Client::distributeEncryptedCarbon(const QDomElement &x)
             return;
         }
 
-        const auto decrypted = document.importNode(job->stanza(), true);
+        auto decrypted = document.importNode(job->stanza(), true).toElement();
+        if (!job->metadata().fullContentAuthenticated)
+            Message::discardUnauthenticatedExtensions(decrypted);
+        // Authentication applies to the forwarded message, not its wrapper.
+        Message::discardUnauthenticatedExtensions(carbon);
         encryptedForwarded.parentNode().replaceChild(decrypted, encryptedForwarded);
         distributeDecrypted(carbon, &job->metadata());
         job->deleteLater();
@@ -805,6 +809,9 @@ void Client::distributeDecrypted(const QDomElement &x, const EncryptionMetadata 
     // application messages.  They are still authenticated/decrypted first.
     if (metadata && metadata->protocolOnly)
         return;
+
+    if (metadata && !metadata->fullContentAuthenticated)
+        Message::discardUnauthenticatedExtensions(x);
 
     const auto previousMetadata  = d->currentEncryptionMetadata;
     d->currentEncryptionMetadata = metadata;
@@ -899,8 +906,10 @@ EncryptionJob *Client::sendEncrypted(const QDomElement &stanza, EncryptedSession
     QDomDocument original;
     if (stanza.attribute(QStringLiteral("type")) == QLatin1String("groupchat"))
         original.appendChild(original.importNode(stanza, true));
+    auto context = operation;
+    context.requireFullContent |= Message::requiresFullContentEncryption(stanza);
     const QString methodId = session ? session->methodId() : QString();
-    auto         *job      = session ? session->encrypt(stanza, operation) : nullptr;
+    auto         *job      = session ? session->encrypt(stanza, context) : nullptr;
     if (!job) {
         job = new EncryptionJob(d->encryptionManager);
         job->fail(EncryptionJob::Error::NoSession, QStringLiteral("Encryption session is unavailable"));

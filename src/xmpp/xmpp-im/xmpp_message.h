@@ -357,9 +357,14 @@ public:
     bool   fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOffset);
 
 private:
+    friend class Client;
     friend class Forwarding;
     friend class JT_Message;
     friend class JT_PushMessage;
+
+    // Message extension protection policy, independent of the crypto backend.
+    static bool requiresFullContentEncryption(const QDomElement &stanza);
+    static void discardUnauthenticatedExtensions(QDomElement stanza);
 
     Stanza toStanza(Stream *stream, Jingle::Manager *jingleManager) const;
     bool   fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOffset, Jingle::Manager *jingleManager);

@@ -625,25 +625,14 @@ int main(int argc, char **argv)
     QDomDocument raw;
     auto message = raw.createElement(QStringLiteral("message"));
     raw.appendChild(message);
-    auto body = raw.createElement(QStringLiteral("body"));
-    body.appendChild(raw.createTextNode(QStringLiteral("body")));
-    message.appendChild(body);
-    for (const auto prefix : { QString(), QStringLiteral("r:") }) {
-        auto rtt = raw.createElement(prefix + QStringLiteral("rtt"));
-        rtt.setAttribute(prefix.isEmpty() ? QStringLiteral("xmlns") : QStringLiteral("xmlns:r"),
-                         QStringLiteral("urn:xmpp:rtt:0"));
-        message.appendChild(rtt);
-        auto *rejected = await(stanzaOnly->encrypt(message));
-        check(!rejected->success() && static_cast<StreamSession *>(stanzaOnly)->stanzaCalls == 0,
-              "Namespace-blind RTT reached a body-only backend");
-        message.removeChild(rtt);
-    }
-    auto rtt = raw.createElementNS(QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt"));
-    message.appendChild(rtt);
+    auto extension = raw.createElementNS(QStringLiteral("urn:example:sensitive"), QStringLiteral("payload"));
+    message.appendChild(extension);
+    auto *rejected = await(stanzaOnly->encrypt(message, fullContent));
+    check(!rejected->success() && static_cast<StreamSession *>(stanzaOnly)->stanzaCalls == 0,
+          "Explicit full-content requirement reached a body-only backend");
     auto *decrypted = await(stanzaOnly->decrypt(message));
-    check(decrypted->success() && decrypted->stanza().firstChildElement(QStringLiteral("rtt")).isNull()
-              && decrypted->stanza().firstChildElement(QStringLiteral("body")).text() == QLatin1String("body"),
-          "Non-full-content provider exposed unauthenticated RTT");
+    check(decrypted->success() && !decrypted->metadata().fullContentAuthenticated,
+          "Raw decryption incorrectly claims extension authentication");
     auto *wrongCapability = stanzaOnly->encryptChunk(QByteArray("plain"));
     check(wrongCapability->isFinished() && !wrongCapability->success(),
           "Stream operation accepted on a stanza-only session");

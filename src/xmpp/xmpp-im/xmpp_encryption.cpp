@@ -18,19 +18,6 @@
 namespace XMPP {
 
 namespace {
-    // Accept both namespace-aware DOM and the older createElement()/xmlns
-    // construction used by Iris callers. Ambiguous DOM must fail closed.
-    bool isRtt(const QDomElement &element)
-    {
-        const auto name = element.localName().isEmpty()
-            ? element.tagName().section(QLatin1Char(':'), -1) : element.localName();
-        if (name != QLatin1String("rtt"))
-            return false;
-        // The legacy createElement()/xmlns form is ambiguous until namespace
-        // normalization. Treat all namespace-blind RTT candidates as sensitive.
-        return element.namespaceURI().isEmpty() || element.namespaceURI() == QLatin1String("urn:xmpp:rtt:0");
-    }
-
     QString trustKey(const QString &methodId, const Jid &owner, const QByteArray &keyId)
     {
         return methodId + QLatin1Char('\n') + owner.bare() + QLatin1Char('\n')
@@ -219,11 +206,6 @@ EncryptionJob *EncryptedSession::encrypt(const QDomElement &xml, const Encryptio
     if (d->closing || (d->capabilitiesConfigured && !d->requestedCapabilities.testFlag(EncryptionMethod::XmppStanza)))
         return unsupportedJob(parent() ? parent() : this);
     auto context = effectiveContext(d->context, operation);
-    // Stanza policy is shared by encryption methods. New extensions can request
-    // this generic requirement directly instead of changing each backend.
-    for (auto child = xml.firstChildElement(); !child.isNull(); child = child.nextSiblingElement())
-        if (isRtt(child))
-            context.requireFullContent = true;
     if (context.requireFullContent) {
         // The manager owns the method's capabilities; do not cache them in
         // each session. Unknown or unregistered methods must fail closed.
@@ -239,27 +221,7 @@ EncryptionJob *EncryptedSession::decrypt(const QDomElement &xml, const Encryptio
 {
     if (d->closing || (d->capabilitiesConfigured && !d->requestedCapabilities.testFlag(EncryptionMethod::XmppStanza)))
         return unsupportedJob(parent() ? parent() : this);
-    auto *job = doDecrypt(xml, effectiveContext(d->context, operation));
-    if (job) {
-        // Enforce the receive contract for every provider, before the caller
-        // observes a completed operation (both synchronous and asynchronous).
-        const auto sanitize = [job]() {
-            if (!job->success() || job->metadata().fullContentAuthenticated)
-                return;
-            auto stanza = job->stanza();
-            for (auto child = stanza.firstChildElement(); !child.isNull();) {
-                const auto next = child.nextSiblingElement();
-                if (isRtt(child))
-                    stanza.removeChild(child);
-                child = next;
-            }
-        };
-        if (job->isFinished())
-            sanitize();
-        else
-            connect(job, &EncryptionJob::finished, job, sanitize, Qt::DirectConnection);
-    }
-    return track(job);
+    return track(doDecrypt(xml, effectiveContext(d->context, operation)));
 }
 
 EncryptionJob *EncryptedSession::encrypt(const QByteArray &data)
