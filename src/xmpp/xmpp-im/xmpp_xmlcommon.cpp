@@ -31,10 +31,14 @@
 #include <QStringList>
 #include <QXmlStreamReader>
 
-bool XMLHelper::parseDocumentPreservingWhitespace(QDomDocument &document, const QByteArray &xml, int maxBytes,
-                                                  int maxDepth, int maxNodes)
+bool XMLHelper::parseDocumentPreservingWhitespace(QDomDocument &document, const QByteArray &xml)
 {
-    return XMPP::XmlStreamDom::parseDocument(document, xml, maxBytes, maxDepth, maxNodes);
+    return XMPP::XmlStreamDom::parseDocument(document, xml);
+}
+
+void XMLHelper::inheritNamespaces(const QDomElement &source, QDomElement &target)
+{
+    XMPP::XmlStreamDom::inheritNamespaces(source, target);
 }
 
 //----------------------------------------------------------------------------

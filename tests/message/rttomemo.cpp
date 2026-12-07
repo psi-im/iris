@@ -95,6 +95,17 @@ int main(int argc, char **argv)
         check(!legacy->success() && legacy->error() == EncryptionJob::Error::Unsupported,
               "Legacy OMEMO must fail closed rather than expose RTT");
 
+        QDomDocument blind;
+        auto blindMessage = blind.createElement(QStringLiteral("message"));
+        blind.appendChild(blindMessage);
+        blindMessage.setAttribute(QStringLiteral("to"), recipient.jid.full());
+        auto blindRtt = blind.createElement(QStringLiteral("rtt"));
+        blindRtt.setAttribute(QStringLiteral("xmlns"), ns);
+        blindMessage.appendChild(blindRtt);
+        auto *blindLegacy = wait(session->encrypt(blindMessage, context), alice, bob);
+        check(!blindLegacy->success() && blindLegacy->error() == EncryptionJob::Error::Unsupported,
+              "Namespace-blind RTT could leak through legacy OMEMO");
+
         QObject::disconnect(&recipient.client, nullptr, &observer, nullptr);
         Message bodyOnly(recipient.jid);
         bodyOnly.setFrom(sender.jid);

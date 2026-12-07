@@ -1,23 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#include "../xmpp-core/xmlstreamdom_p.h"
 #include "xmpp_rtt_xml_p.h"
+#include "xmpp_xmlcommon.h"
+
 #include <limits>
 
 namespace XMPP::Rtt {
-QString xmlNamespace() { return QStringLiteral("urn:xmpp:rtt:0"); }
-QString serialize(const QDomDocument &document)
-{
-    // XML parsers normalize literal CR / CRLF. QDom's serializer leaves CR
-    // literal, so use character references to preserve transmitted code points.
-    return document.toString(-1).replace(QLatin1Char('\r'), QStringLiteral("&#13;"));
-}
-// Qt 5 / Qt 6.4 QDomDocument::setContent drops whitespace-only text nodes.
-// Use the shared Iris token builder, including its restricted-XML checks,
-// on every supported version rather than maintaining a separate RTT parser.
-bool parseDocument(const QString &xml, QDomDocument &document)
-{
-    return XmlStreamDom::parseDocument(document, xml.toUtf8(), 131072, 32, 16384);
-}
+
 std::u32string codePoints(const QString &text)
 {
     const auto points = text.toUcs4();
@@ -37,126 +25,181 @@ QString qString(const std::u32string &text)
     }
     return result;
 }
-QString eventName(Event event)
-{
-    switch (event) {
-    case Event::New:
-        return QStringLiteral("new");
-    case Event::Reset:
-        return QStringLiteral("reset");
-    case Event::Edit:
-        return QStringLiteral("edit");
-    case Event::Init:
-        return QStringLiteral("init");
-    case Event::Cancel:
-        return QStringLiteral("cancel");
-    default:
-        return {};
+
+namespace {
+    const auto ns = QStringLiteral("urn:xmpp:rtt:0");
+
+    QString eventName(Event event)
+    {
+        switch (event) {
+        case Event::New: return QStringLiteral("new");
+        case Event::Reset: return QStringLiteral("reset");
+        case Event::Edit: return QStringLiteral("edit");
+        case Event::Init: return QStringLiteral("init");
+        case Event::Cancel: return QStringLiteral("cancel");
+        default: return {};
+        }
     }
-}
-Event parseEvent(const QString &event)
+
+    Event parseEvent(const QString &name)
+    {
+        if (name.isEmpty() || name == QLatin1String("edit"))
+            return Event::Edit;
+        if (name == QLatin1String("new"))
+            return Event::New;
+        if (name == QLatin1String("reset"))
+            return Event::Reset;
+        if (name == QLatin1String("init"))
+            return Event::Init;
+        if (name == QLatin1String("cancel"))
+            return Event::Cancel;
+        return Event::Unknown;
+    }
+
+    bool control(Event event) { return event == Event::Init || event == Event::Cancel; }
+
+    // Incoming out-of-range positions and counts are clipped by Receiver.
+    // Saturate a syntactically valid decimal even if it exceeds int64_t.
+    bool readInteger(const QString &value, std::int64_t &result)
+    {
+        const int start = value.startsWith(QLatin1Char('-')) || value.startsWith(QLatin1Char('+')) ? 1 : 0;
+        if (start >= value.size())
+            return false;
+        for (int i = start; i < value.size(); ++i)
+            if (value.at(i) < QLatin1Char('0') || value.at(i) > QLatin1Char('9'))
+                return false;
+        bool ok = false;
+        result = value.toLongLong(&ok);
+        if (!ok)
+            result = start && value.at(0) == QLatin1Char('-')
+                ? std::numeric_limits<std::int64_t>::min() : std::numeric_limits<std::int64_t>::max();
+        return true;
+    }
+
+    bool validPacket(const Packet &packet, bool outgoing)
+    {
+        if (eventName(packet.event).isEmpty() || (!control(packet.event) && packet.sequence > MaxSequence)
+            || !validText(packet.id) || packet.actions.size() > MaxActions
+            || (control(packet.event) && !packet.actions.empty()))
+            return false;
+        std::size_t inserted = 0;
+        for (const auto &action : packet.actions) {
+            if (outgoing && ((action.position && *action.position < 0) || action.count < 0))
+                return false;
+            switch (action.kind) {
+            case Kind::Insert:
+                if (!validText(action.text) || action.text.size() > MaxText * 2 - inserted)
+                    return false;
+                inserted += action.text.size();
+                break;
+            case Kind::Erase:
+            case Kind::Wait:
+                if (!action.text.empty())
+                    return false;
+                break;
+            default:
+                return false;
+            }
+        }
+        return true;
+    }
+} // namespace
+
+bool validOutgoingPacket(const Packet &packet) { return validPacket(packet, true); }
+
+QDomElement toXml(QDomDocument &doc, const Packet &packet)
 {
-    if (event.isEmpty() || event == QLatin1String("edit"))
-        return Event::Edit;
-    if (event == QLatin1String("new"))
-        return Event::New;
-    if (event == QLatin1String("reset"))
-        return Event::Reset;
-    if (event == QLatin1String("init"))
-        return Event::Init;
-    if (event == QLatin1String("cancel"))
-        return Event::Cancel;
-    return Event::Unknown;
-}
-QDomElement toXml(QDomDocument &document, const Packet &packet)
-{
-    auto root = document.createElementNS(xmlNamespace(), QStringLiteral("rtt"));
-    root.setAttribute(QStringLiteral("seq"), QString::number(packet.sequence));
-    if (!packet.id.empty())
-        root.setAttribute(QStringLiteral("id"), qString(packet.id));
+    auto root = doc.createElementNS(ns, QStringLiteral("rtt"));
+    if (!control(packet.event))
+        root.setAttribute(QStringLiteral("seq"), QString::number(packet.sequence));
     if (packet.event != Event::Edit)
         root.setAttribute(QStringLiteral("event"), eventName(packet.event));
+    if (!packet.id.empty())
+        root.setAttribute(QStringLiteral("id"), qString(packet.id));
+
     for (const auto &action : packet.actions) {
-        const auto tag   = action.kind == Kind::Insert ? "t" : (action.kind == Kind::Erase ? "e" : "w");
-        auto       child = document.createElementNS(xmlNamespace(), QLatin1String(tag));
-        if (action.position)
-            child.setAttribute(QStringLiteral("p"), QString::number(*action.position));
-        if (action.kind == Kind::Insert)
-            child.appendChild(document.createTextNode(qString(action.text)));
-        else
-            child.setAttribute(QStringLiteral("n"), QString::number(action.count));
-        root.appendChild(child);
+        QDomElement element;
+        switch (action.kind) {
+        case Kind::Insert:
+            element = textTagNS(&doc, ns, QStringLiteral("t"), qString(action.text));
+            break;
+        case Kind::Erase:
+            element = doc.createElementNS(ns, QStringLiteral("e"));
+            if (action.count != 1)
+                element.setAttribute(QStringLiteral("n"), QString::number(action.count));
+            break;
+        case Kind::Wait:
+            element = doc.createElementNS(ns, QStringLiteral("w"));
+            element.setAttribute(QStringLiteral("n"), QString::number(action.count));
+            break;
+        }
+        if (action.kind != Kind::Wait && action.position)
+            element.setAttribute(QStringLiteral("p"), QString::number(*action.position));
+        root.appendChild(element);
     }
     return root;
 }
-// Numeric overflow is clipped by sign. Non-numeric attributes are malformed.
-bool integer(const QString &value, std::int64_t &result)
-{
-    if (value.isEmpty())
-        return false;
-    int start = (value.at(0) == QLatin1Char('-') || value.at(0) == QLatin1Char('+')) ? 1 : 0;
-    if (start == value.size())
-        return false;
-    for (int i = start; i < value.size(); ++i)
-        if (value.at(i) < QLatin1Char('0') || value.at(i) > QLatin1Char('9'))
-            return false;
-    bool ok = false;
-    result  = value.toLongLong(&ok);
-    if (!ok)
-        result = value.startsWith(QLatin1Char('-')) ? std::numeric_limits<std::int64_t>::min()
-                                                    : std::numeric_limits<std::int64_t>::max();
-    return true;
-}
+
 std::optional<Packet> fromXml(const QDomElement &root)
 {
-    if (root.namespaceURI() != xmlNamespace()
-        || (root.localName().isEmpty() ? root.tagName() : root.localName()) != QLatin1String("rtt"))
+    if (!isElementNS(root, ns, QStringLiteral("rtt")))
         return {};
     Packet packet;
-    packet.id    = codePoints(root.attribute(QStringLiteral("id")));
     packet.event = parseEvent(root.attribute(QStringLiteral("event")));
     if (packet.event == Event::Unknown)
-        return packet;
-    // seq is ignored for control events (XEP-0301 4.3). Some independent
-    // clients omit it there. Remain strict for every text-changing event.
-    if (packet.event != Event::Init && packet.event != Event::Cancel) {
-        bool       ok       = false;
-        const auto sequence = root.attribute(QStringLiteral("seq")).toULongLong(&ok);
-        if (!ok || sequence > MaxSequence)
+        return {};
+    const auto id = root.attribute(QStringLiteral("id"));
+    if (id.size() > int(MaxText * 2))
+        return {};
+    packet.id = codePoints(id);
+
+    if (!control(packet.event)) {
+        std::int64_t seq;
+        if (!readInteger(root.attribute(QStringLiteral("seq")), seq) || seq < 0 || seq > MaxSequence)
             return {};
-        packet.sequence = static_cast<std::uint32_t>(sequence);
+        packet.sequence = static_cast<std::uint32_t>(seq);
+    } else if (!root.firstChildElement().isNull()) {
+        return {};
     }
-    for (auto child = root.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
-        if (child.namespaceURI() != xmlNamespace())
-            continue;
+
+    std::size_t inserted = 0;
+    for (auto e = root.firstChildElement(); !e.isNull(); e = e.nextSiblingElement()) {
         Action action;
-        if (child.localName() == QLatin1String("t"))
+        if (isElementNS(e, ns, QStringLiteral("t"))) {
             action.kind = Kind::Insert;
-        else if (child.localName() == QLatin1String("e"))
+            if (!e.firstChildElement().isNull())
+                return {};
+            const auto text = e.text();
+            if (text.size() > int(MaxText * 2))
+                return {};
+            action.text = codePoints(text);
+            if (action.text.size() > MaxText * 2 - inserted)
+                return {};
+            inserted += action.text.size();
+        } else if (isElementNS(e, ns, QStringLiteral("e"))) {
             action.kind = Kind::Erase;
-        else if (child.localName() == QLatin1String("w"))
+        } else if (isElementNS(e, ns, QStringLiteral("w"))) {
             action.kind = Kind::Wait;
-        else
-            continue;
+        } else {
+            continue; // Unknown actions are extensibility points in XEP-0301.
+        }
         if (packet.actions.size() >= MaxActions)
             return {};
-        if (child.hasAttribute(QStringLiteral("p"))) {
+        if (action.kind != Kind::Wait && e.hasAttribute(QStringLiteral("p"))) {
             std::int64_t position;
-            if (!integer(child.attribute(QStringLiteral("p")), position))
+            if (!readInteger(e.attribute(QStringLiteral("p")), position))
                 return {};
             action.position = position;
         }
-        if (child.hasAttribute(QStringLiteral("n")) && !integer(child.attribute(QStringLiteral("n")), action.count))
-            return {};
-        if (action.kind == Kind::Insert) {
-            if (child.text().size() > static_cast<int>(MaxText * 2))
+        if (action.kind != Kind::Insert && (action.kind == Kind::Wait || e.hasAttribute(QStringLiteral("n")))) {
+            if (!readInteger(e.attribute(QStringLiteral("n")), action.count))
                 return {};
-            action.text = codePoints(child.text());
         }
+        if (action.kind != Kind::Insert && (!e.firstChildElement().isNull() || !e.text().trimmed().isEmpty()))
+            return {};
         packet.actions.push_back(std::move(action));
     }
-    if ((packet.event == Event::Init || packet.event == Event::Cancel) && !root.firstChildElement().isNull())
-        return {};
-    return packet;
+    return validPacket(packet, false) ? std::optional<Packet>(std::move(packet)) : std::nullopt;
 }
+
 } // namespace XMPP::Rtt

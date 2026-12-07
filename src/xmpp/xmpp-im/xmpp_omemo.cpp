@@ -3941,12 +3941,6 @@ public:
             }
             emit method_->trustChanged(sender.bare(), wireIdentity, d->newIdentityTrust);
         }
-        if (protocol == OmemoProtocol::Legacy || protocolOnly) {
-            const auto unprotected
-                = childElementsByTagNameNS(restoredStanza, QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt"));
-            for (int i = 0; i < unprotected.count(); ++i)
-                restoredStanza.removeChild(unprotected.item(i));
-        }
         metadata.fullContentAuthenticated = protocol == OmemoProtocol::Omemo2 && !protocolOnly;
         metadata.senderKey    = wireIdentity;
         metadata.protocolOnly = protocolOnly;

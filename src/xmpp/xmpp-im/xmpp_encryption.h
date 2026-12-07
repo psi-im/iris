@@ -99,6 +99,7 @@ public:
     bool        protocolOnly = false;
     QVariantMap details;
     // True only for authenticated extension content, excluding server-processed hints.
+    // EncryptedSession removes sensitive RTT extensions when this is false.
     bool fullContentAuthenticated = false;
 };
 

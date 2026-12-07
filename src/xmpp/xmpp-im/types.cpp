@@ -880,16 +880,11 @@ std::optional<Rtt::Packet> Message::rtt() const { return d ? d->rtt : std::nullo
 void Message::setRtt(Rtt::Event event, std::uint32_t sequence, const std::vector<Rtt::Action> &actions,
                      const std::u32string &id)
 {
-    Rtt::Packet   packet { event, sequence, actions, id };
-    Rtt::Receiver validator;
-    // Edit packets need a previous baseline; validate their action data against a fresh one.
-    auto validation = packet;
-    if (validation.event == Rtt::Event::Edit)
-        validation.event = Rtt::Event::Reset;
-    if (event == Rtt::Event::Unknown || validator.receive(validation) == Rtt::Result::Rejected || !Rtt::validText(id))
-        MessageD()->rtt.reset();
-    else
+    Rtt::Packet packet { event, sequence, actions, id };
+    if (Rtt::validOutgoingPacket(packet))
         MessageD()->rtt = std::move(packet);
+    else
+        MessageD()->rtt.reset();
 }
 
 void Message::clearRtt() { MessageD()->rtt.reset(); }
@@ -1909,8 +1904,7 @@ bool Message::fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOf
                 hasBodyOrThread = true;
                 d->thread       = e.text();
             }
-        } else if (e.namespaceURI() == QLatin1String("urn:xmpp:rtt:0")
-                   && (e.localName().isEmpty() ? e.tagName() : e.localName()) == QLatin1String("rtt")) {
+        } else if (isElementNS(e, QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt"))) {
             if (++rttElements == 1)
                 d->rtt = Rtt::fromXml(e);
             else

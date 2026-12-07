@@ -201,13 +201,7 @@ public:
         if (streamOpened) {
             auto newEl = XmlStreamDom::startElement(doc, reader, false);
             if (curElement.isNull()) {
-                for (const auto &binding : streamNamespaces) {
-                    const auto key = binding.prefix().isEmpty()
-                        ? QStringLiteral("xmlns")
-                        : QStringLiteral("xmlns:") + binding.prefix().toString();
-                    if (!newEl.hasAttribute(key))
-                        newEl.setAttribute(key, binding.namespaceUri().toString());
-                }
+                XmlStreamDom::addDeclarations(newEl, streamNamespaces);
                 curElement = newEl;
                 element    = newEl;
             } else {
@@ -233,7 +227,8 @@ public:
         }
         Q_ASSERT_X(!curElement.isNull(), "xml parser", "XML reader hasn't reported error for invalid element close");
         Q_ASSERT_X(
-            curElement.namespaceURI() == reader.namespaceUri() && curElement.localName() == reader.name(), "xml parser",
+            curElement.namespaceURI() == reader.namespaceUri()
+                && (curElement.localName().isEmpty() ? curElement.tagName() : curElement.localName()) == reader.name(), "xml parser",
             qPrintable(
                 QString("XML reader hasn't reported open/close tags mismatch. expected close for <%1 xmlns=\"%2\"> "
                         "but got close for <%3 xmlns=\"%4\">")

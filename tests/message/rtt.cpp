@@ -62,6 +62,19 @@ int main(int argc, char **argv)
     generated.setRtt(Rtt::Event::New, 42,
                      { { Rtt::Kind::Insert, U"A\U0001f600B", {}, 1 }, { Rtt::Kind::Wait, {}, {}, 200 } }, U"optional");
     check(generated.rtt() && generated.rtt()->sequence == 42 && generated.rtt()->id == U"optional", "Typed API failed");
+    const auto edits = parse(QStringLiteral("<rtt xmlns='urn:xmpp:rtt:0' seq='9'><t p='0'>a&amp;b</t>"
+                                            "<future/><e/><w n='200'/></rtt>")).rtt();
+    check(edits && edits->actions.size() == 3 && edits->actions[0].text == U"a&b"
+              && edits->actions[1].count == 1 && edits->actions[2].count == 200,
+          "RTT action defaults or extension handling regressed");
+    check(!parse(QStringLiteral("<rtt xmlns='urn:xmpp:rtt:0' seq='9'><w/></rtt>")).rtt(),
+          "Wait without interval accepted");
+    check(!parse(QStringLiteral("<rtt xmlns='urn:xmpp:rtt:0' seq='9'><t><t>nested</t></t></rtt>")).rtt(),
+          "Nested action accepted");
+    check(!parse(QStringLiteral("<rtt xmlns='urn:xmpp:rtt:0' seq='9' event='future'/>")).rtt(),
+          "Unknown event should be ignored");
+    generated.setRtt(Rtt::Event::Edit, 43, { { Rtt::Kind::Erase, {}, -1, 1 } });
+    check(!generated.rtt(), "Outgoing negative position accepted");
     generated.setRtt(Rtt::Event::New, Rtt::MaxSequence + 1, {});
     check(!generated.rtt(), "Invalid sequence accepted by typed API");
 }

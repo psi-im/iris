@@ -19,6 +19,29 @@
 namespace XMPP {
 
 namespace {
+    // Accept both namespace-aware DOM and the older createElement()/xmlns
+    // construction used by Iris callers. Ambiguous DOM must fail closed.
+    bool isRtt(const QDomElement &element)
+    {
+        const auto name = element.localName().isEmpty()
+            ? element.tagName().section(QLatin1Char(':'), -1) : element.localName();
+        if (name != QLatin1String("rtt"))
+            return false;
+        const auto ns = QStringLiteral("urn:xmpp:rtt:0");
+        if (element.namespaceURI() == ns)
+            return true;
+        const auto prefix = element.prefix().isEmpty() && element.tagName().contains(QLatin1Char(':'))
+            ? element.tagName().section(QLatin1Char(':'), 0, 0) : element.prefix();
+        const auto declaration = prefix.isEmpty() ? QStringLiteral("xmlns") : QStringLiteral("xmlns:") + prefix;
+        for (auto parent = element; !parent.isNull(); parent = parent.parentNode().toElement()) {
+            if (parent.hasAttribute(declaration))
+                return parent.attribute(declaration) == ns;
+            if (parent.prefix() == prefix && !parent.namespaceURI().isEmpty())
+                return parent.namespaceURI() == ns;
+        }
+        return false;
+    }
+
     QString trustKey(const QString &methodId, const Jid &owner, const QByteArray &keyId)
     {
         return methodId + QLatin1Char('\n') + owner.bare() + QLatin1Char('\n')
@@ -210,8 +233,9 @@ EncryptionJob *EncryptedSession::encrypt(const QDomElement &xml, const Encryptio
     auto context = effectiveContext(d->context, operation);
     // Stanza policy is shared by encryption methods. New extensions can request
     // this generic requirement directly instead of changing each backend.
-    if (!childElementsByTagNameNS(xml, QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt")).isEmpty())
-        context.requireFullContent = true;
+    for (auto child = xml.firstChildElement(); !child.isNull(); child = child.nextSiblingElement())
+        if (isRtt(child))
+            context.requireFullContent = true;
     if (context.requireFullContent && !d->offeredCapabilities.testFlag(EncryptionMethod::FullContent))
         return unsupportedJob(parent() ? parent() : this);
     return track(doEncrypt(xml, context));
@@ -221,7 +245,27 @@ EncryptionJob *EncryptedSession::decrypt(const QDomElement &xml, const Encryptio
 {
     if (d->closing || (d->capabilitiesConfigured && !d->requestedCapabilities.testFlag(EncryptionMethod::XmppStanza)))
         return unsupportedJob(parent() ? parent() : this);
-    return track(doDecrypt(xml, effectiveContext(d->context, operation)));
+    auto *job = doDecrypt(xml, effectiveContext(d->context, operation));
+    if (job) {
+        // Enforce the receive contract for every provider, before the caller
+        // observes a completed operation (both synchronous and asynchronous).
+        const auto sanitize = [job]() {
+            if (!job->success() || job->metadata().fullContentAuthenticated)
+                return;
+            auto stanza = job->stanza();
+            for (auto child = stanza.firstChildElement(); !child.isNull();) {
+                const auto next = child.nextSiblingElement();
+                if (isRtt(child))
+                    stanza.removeChild(child);
+                child = next;
+            }
+        };
+        if (job->isFinished())
+            sanitize();
+        else
+            connect(job, &EncryptionJob::finished, job, sanitize, Qt::DirectConnection);
+    }
+    return track(job);
 }
 
 EncryptionJob *EncryptedSession::encrypt(const QByteArray &data)
