@@ -12,7 +12,7 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     using XMPP::Parser;
 
-    const auto doc = Parser::parseDocument(
+    auto doc = Parser::parseDocument(
         "<?xml version='1.0'?><envelope xmlns='urn:xmpp:sce:1'><content>"
         "<body xmlns='jabber:client'> </body>"
         "<r:rtt xmlns:r='urn:xmpp:rtt:0' xmlns:q='urn:example:q'>"

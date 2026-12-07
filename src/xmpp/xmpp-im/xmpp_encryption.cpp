@@ -124,7 +124,6 @@ public:
     bool                           streamFinished = false;
     std::optional<bool>            streamEncrypting;
     EncryptionMethod::Capabilities requestedCapabilities;
-    EncryptionMethod::Capabilities offeredCapabilities;
     bool                           capabilitiesConfigured = false;
 };
 
@@ -225,8 +224,14 @@ EncryptionJob *EncryptedSession::encrypt(const QDomElement &xml, const Encryptio
     for (auto child = xml.firstChildElement(); !child.isNull(); child = child.nextSiblingElement())
         if (isRtt(child))
             context.requireFullContent = true;
-    if (context.requireFullContent && !d->offeredCapabilities.testFlag(EncryptionMethod::FullContent))
-        return unsupportedJob(parent() ? parent() : this);
+    if (context.requireFullContent) {
+        // The manager owns the method's capabilities; do not cache them in
+        // each session. Unknown or unregistered methods must fail closed.
+        const auto *manager = qobject_cast<EncryptionManager *>(parent());
+        const auto *method = manager ? manager->method(d->methodId) : nullptr;
+        if (!method || !method->capabilities().testFlag(EncryptionMethod::FullContent))
+            return unsupportedJob(parent() ? parent() : this);
+    }
     return track(doEncrypt(xml, context));
 }
 
@@ -465,7 +470,9 @@ EncryptedSession *EncryptionManager::startSession(const QString &methodId, Encry
         || (method->capabilities() & capabilities) != capabilities)
         return nullptr;
 
-    auto *session = method->startSession(capabilities, context);
+    auto sessionContext = context;
+    sessionContext.requireFullContent |= capabilities.testFlag(EncryptionMethod::FullContent);
+    auto *session = method->startSession(capabilities, sessionContext);
     if (!session)
         return nullptr;
     if (session->methodId() != methodId) {
@@ -474,7 +481,6 @@ EncryptedSession *EncryptionManager::startSession(const QString &methodId, Encry
     }
     session->setParent(this);
     session->d->requestedCapabilities  = capabilities;
-    session->d->offeredCapabilities    = method->capabilities();
     session->d->capabilitiesConfigured = true;
     return session;
 }

@@ -90,7 +90,11 @@ class StreamMethod final : public EncryptionMethod {
 public:
     QString           id() const override { return QStringLiteral("test-stream"); }
     QString           name() const override { return QStringLiteral("Test stream"); }
-    Capabilities      capabilities() const override { return XmppStanza | DataStream; }
+    bool fullContent = false;
+    Capabilities capabilities() const override
+    {
+        return fullContent ? XmppStanza | DataStream | FullContent : XmppStanza | DataStream;
+    }
     EncryptedSession *startSession(Capabilities caps, const EncryptionContext &ctx) override
     {
         return caps ? new StreamSession(ctx) : nullptr;
@@ -643,6 +647,21 @@ int main(int argc, char **argv)
     auto *wrongCapability = stanzaOnly->encryptChunk(QByteArray("plain"));
     check(wrongCapability->isFinished() && !wrongCapability->success(),
           "Stream operation accepted on a stanza-only session");
+    // A long-lived ordinary chat session observes the method's current
+    // capability, while an explicit session requirement cannot be downgraded.
+    method.fullContent = true;
+    check(await(stanzaOnly->encrypt(signaling, fullContent))->success()
+              && static_cast<StreamSession *>(stanzaOnly)->lastContext.requireFullContent,
+          "Current full-content capability was not used for an existing session");
+    auto *fullSession = manager.startSession(method.id(), EncryptionMethod::XmppStanza | EncryptionMethod::FullContent);
+    check(fullSession && await(fullSession->encrypt(signaling))->success()
+              && static_cast<StreamSession *>(fullSession)->lastContext.requireFullContent,
+          "Requested full-content capability did not enforce the session requirement");
+    method.fullContent = false;
+    check(!await(stanzaOnly->encrypt(signaling, fullContent))->success()
+              && !await(fullSession->encrypt(signaling))->success(),
+          "Session retained a stale full-content capability");
+    fullSession->close();
     stanzaOnly->close();
     check(!manager.startSession(method.id(), EncryptionMethod::DataMessage),
           "Unsupported data-message capability accepted");
