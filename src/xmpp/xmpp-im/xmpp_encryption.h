@@ -126,6 +126,12 @@ public:
     // acknowledge old key exchanges or send ratchet heartbeat messages.
     bool isArchiveReplay() const { return options.value(QStringLiteral("archiveReplay")).toBool(); }
     void setArchiveReplay(bool enabled = true) { options.insert(QStringLiteral("archiveReplay"), enabled); }
+
+    // The caller supplied a complete body fallback. Implementations which cannot
+    // encrypt extension elements must remove them before encryption, never send
+    // them in the clear. Full-content implementations keep the original stanza.
+    bool bodyOnlyFallback() const { return options.value(QStringLiteral("bodyOnlyFallback")).toBool(); }
+    void setBodyOnlyFallback(bool enabled = true) { options.insert(QStringLiteral("bodyOnlyFallback"), enabled); }
 };
 
 /** Asynchronous result of a single encryption/decryption operation. */
@@ -221,6 +227,9 @@ public:
     EncryptionJob *decryptChunk(const QByteArray &chunk, bool final = false);
 
 protected:
+    // For an explicitly authorized body fallback, retain the body and public
+    // processing hints only. Returns a null document when no body is present.
+    static QDomDocument bodyOnlyMessage(const QDomElement &xml);
     virtual EncryptionJob *doEncrypt(const QDomElement &xml, const EncryptionContext &context);
     virtual EncryptionJob *doDecrypt(const QDomElement &xml, const EncryptionContext &context);
     virtual EncryptionJob *doEncrypt(const QByteArray &data);

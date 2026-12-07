@@ -1280,6 +1280,11 @@ EncryptionJob *Client::sendMessageEncrypted(Message &m, const QString &methodId,
 
 EncryptionJob *Client::sendMessageEncrypted(Message &m, EncryptedSession *session)
 {
+    return sendMessageEncrypted(m, session, {});
+}
+
+EncryptionJob *Client::sendMessageEncrypted(Message &m, EncryptedSession *session, const EncryptionContext &operation)
+{
     if (!hasStream()) {
         auto job = new EncryptionJob(d->encryptionManager);
         job->fail(EncryptionJob::Error::NetworkError, QStringLiteral("No active XMPP stream"));
@@ -1295,8 +1300,8 @@ EncryptionJob *Client::sendMessageEncrypted(Message &m, EncryptedSession *sessio
     Stanza stanza = m.toStanza(&stream());
     m.setWasEncrypted(true);
     m.setEncryptionProtocol(session->methodId());
-    EncryptionContext context;
-    context.requireFullContent = m.requiresFullContentEncryption();
+    EncryptionContext context = operation;
+    context.requireFullContent |= m.requiresFullContentEncryption();
     return sendEncrypted(stanza.element(), session, context);
 }
 

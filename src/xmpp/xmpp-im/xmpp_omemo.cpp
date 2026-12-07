@@ -3384,6 +3384,16 @@ public:
         if (stanza.attribute(QStringLiteral("from")).isEmpty() && d->client->jid().isValid())
             stanza.setAttribute(QStringLiteral("from"), d->client->jid().full());
 
+        if (protocol == OmemoProtocol::Legacy && context.bodyOnlyFallback()) {
+            const auto fallback = bodyOnlyMessage(stanza);
+            if (fallback.isNull()) {
+                job->fail(EncryptionJob::Error::InvalidInput, QStringLiteral("Missing complete encrypted message body fallback"));
+                return;
+            }
+            inputDocument = fallback;
+            stanza = inputDocument.documentElement();
+        }
+
         QDomDocument preparedOuter = inputDocument;
         QByteArray   plaintext;
         bool         legacyHasPayload = false;
@@ -3433,6 +3443,27 @@ public:
                     guardedJob->fail(JobError::NoSession, QStringLiteral("The OMEMO wire profile is not ready"));
                     return;
                 }
+                // A successful empty modern device-list response (including item-not-found)
+                // is different from a network error or a list of distrusted devices.
+                // With no modern remote devices, an automatic private-message send may
+                // try the ready legacy profile. Never override explicit profile selection.
+                if (legacyFallback && d->profileState(OmemoProtocol::Legacy) == OmemoEncryption::ProfileState::Ready) {
+                    const auto ownBare = d->client->jid().bare();
+                    bool hasRemote = false;
+                    bool hasModern = false;
+                    for (const auto &owner : owners) {
+                        if (owner == ownBare)
+                            continue;
+                        hasRemote = true;
+                        hasModern |= d->knownProtocolsFor(owner).testFlag(OmemoProtocol::Omemo2);
+                    }
+                    if (hasRemote && !hasModern) {
+                        Q_UNUSED(inputDocument)
+                        encryptWith(stanza, OmemoProtocol::Legacy, false, context, guardedJob);
+                        return;
+                    }
+                }
+
                 QStringList ignored;
                 QString     targetError;
                 const auto  targets
