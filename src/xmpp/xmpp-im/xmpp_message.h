@@ -351,23 +351,22 @@ public:
     DecryptionFailure decryptionFailure() const;
     void              setDecryptionFailure(DecryptionFailure failure);
 
+    // True when encrypted delivery must protect message extensions, not only the body.
+    bool requiresFullContentEncryption() const;
+
     Stanza toStanza(Stream *stream) const;
     bool   fromStanza(const Stanza &s);
     bool   fromStanza(const Stanza &s, int tzoffset);
     bool   fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOffset);
 
 private:
-    friend class Client;
     friend class Forwarding;
     friend class JT_Message;
     friend class JT_PushMessage;
 
-    // Message extension protection policy, independent of the crypto backend.
-    static bool requiresFullContentEncryption(const QDomElement &stanza);
-    static void discardUnauthenticatedExtensions(QDomElement stanza);
-
     Stanza toStanza(Stream *stream, Jingle::Manager *jingleManager) const;
-    bool   fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOffset, Jingle::Manager *jingleManager);
+    bool   fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOffset, Jingle::Manager *jingleManager,
+                      bool allowSensitiveExtensions = true);
 
     class Private;
     QExplicitlySharedDataPointer<Private> d;

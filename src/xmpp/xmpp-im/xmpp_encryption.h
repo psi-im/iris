@@ -197,7 +197,7 @@ public:
     // Per-operation context is merged with the long-lived peer context.
     // Concurrent jobs never modify the session's base context.
     // Low-level XML callers must specify requireFullContent for sensitive
-    // extension content. Client::sendEncrypted derives known message policy.
+    // extension content. Client::sendMessageEncrypted derives typed message policy.
     // Raw decryption results may include unauthenticated outer extensions;
     // inspect metadata().fullContentAuthenticated before interpreting them.
     EncryptionJob *encrypt(const QDomElement &xml, const EncryptionContext &operation = {});

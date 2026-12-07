@@ -94,27 +94,27 @@ int main(int argc, char **argv)
         check(received, "Encrypted RTT did not reach normal Message delivery");
 
         context.options.insert(QStringLiteral("omemoProtocol"), QStringLiteral("legacy"));
-        // Both Client entry points must infer the message policy even when
-        // the caller has not set requireFullContent.
+        // Typed message sends must infer the required protection.
         auto *legacy = wait(sender.client.sendMessageEncrypted(message, OmemoEncryption::methodId(), context),
                             alice, bob);
         check(!legacy->success() && legacy->error() == EncryptionJob::Error::Unsupported,
               "Legacy OMEMO must fail closed rather than expose RTT");
 
-        QDomDocument blind;
-        auto blindMessage = blind.createElement(QStringLiteral("message"));
-        blind.appendChild(blindMessage);
-        blindMessage.setAttribute(QStringLiteral("to"), recipient.jid.full());
-        auto blindRtt = blind.createElement(QStringLiteral("rtt"));
-        blindRtt.setAttribute(QStringLiteral("xmlns"), ns);
-        blindMessage.appendChild(blindRtt);
-        auto *blindLegacy = wait(sender.client.sendEncrypted(blindMessage, session, context), alice, bob);
-        check(!blindLegacy->success() && blindLegacy->error() == EncryptionJob::Error::Unsupported,
-              "Namespace-blind RTT could leak through legacy OMEMO");
+        // The established-session overload must enforce the same typed policy.
+        auto *legacySession = sender.client.encryptionManager()->startSession(OmemoEncryption::methodId(),
+                                                                              EncryptionMethod::XmppStanza, context);
+        check(legacySession, "Legacy session missing");
+        auto *typedLegacy = wait(sender.client.sendMessageEncrypted(message, legacySession), alice, bob);
+        check(!typedLegacy->success() && typedLegacy->error() == EncryptionJob::Error::Unsupported,
+              "Typed send through existing session omitted full-content policy");
+        legacySession->close();
 
-        auto *rawLegacy = wait(sender.client.sendEncrypted(plain, session, context), alice, bob);
+        // Raw stanza sends are protocol-independent: the caller supplies the requirement.
+        auto rawContext = context;
+        rawContext.requireFullContent = true;
+        auto *rawLegacy = wait(sender.client.sendEncrypted(plain, session, rawContext), alice, bob);
         check(!rawLegacy->success() && rawLegacy->error() == EncryptionJob::Error::Unsupported,
-              "Client raw XML send omitted full-content policy");
+              "Client raw XML send lost explicit full-content requirement");
         QObject::disconnect(&recipient.client, nullptr, &observer, nullptr);
         Message bodyOnly(recipient.jid);
         bodyOnly.setFrom(sender.jid);

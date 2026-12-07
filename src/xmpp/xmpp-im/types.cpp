@@ -873,35 +873,7 @@ QString Message::body(const QString &lang) const
 //! \note Returns first body if not found by locale.
 QString Message::body(const QLocale &lang) const { return body(lang.bcp47Name()); }
 
-namespace {
-    bool requiresAuthenticatedContent(const QDomElement &element)
-    {
-        if (isElementNS(element, QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt")))
-            return true;
-        // Raw Client callers may construct DOM without namespace processing.
-        // Treat ambiguous RTT elements as sensitive, rather than leaking them.
-        return element.namespaceURI().isEmpty()
-            && element.tagName().section(QLatin1Char(':'), -1) == QLatin1String("rtt");
-    }
-}
-
-bool Message::requiresFullContentEncryption(const QDomElement &stanza)
-{
-    for (auto child = stanza.firstChildElement(); !child.isNull(); child = child.nextSiblingElement())
-        if (requiresAuthenticatedContent(child))
-            return true;
-    return false;
-}
-
-void Message::discardUnauthenticatedExtensions(QDomElement stanza)
-{
-    for (auto child = stanza.firstChildElement(); !child.isNull();) {
-        const auto next = child.nextSiblingElement();
-        if (requiresAuthenticatedContent(child))
-            stanza.removeChild(child);
-        child = next;
-    }
-}
+bool Message::requiresFullContentEncryption() const { return d && d->rtt.has_value(); }
 
 std::optional<Rtt::Packet> Message::rtt() const { return d ? d->rtt : std::nullopt; }
 
@@ -1872,7 +1844,8 @@ bool Message::fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOf
     return fromStanza(s, useTimeZoneOffset, timeZoneOffset, nullptr);
 }
 
-bool Message::fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOffset, Jingle::Manager *jingleManager)
+bool Message::fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOffset, Jingle::Manager *jingleManager,
+                         bool allowSensitiveExtensions)
 {
     if (s.isNull() || s.kind() != Stanza::Message)
         return false;
@@ -1932,7 +1905,7 @@ bool Message::fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOf
                 d->thread       = e.text();
             }
         } else if (isElementNS(e, QStringLiteral("urn:xmpp:rtt:0"), QStringLiteral("rtt"))) {
-            if (!d->rtt)
+            if (allowSensitiveExtensions && !d->rtt)
                 d->rtt = Rtt::fromXml(e);
         } else if (e.tagName() == QLatin1String("event")
                    && e.namespaceURI() == QLatin1String("http://jabber.org/protocol/pubsub#event")) {

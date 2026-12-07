@@ -28,6 +28,7 @@ int main(int argc, char **argv)
     const auto payload = QStringLiteral("<r:rtt xmlns:r='urn:xmpp:rtt:0' event='new' seq='7'><r:t> </r:t></r:rtt>");
     const auto message = parse(payload);
     check(message.body().isNull(), "RTT draft is not a body");
+    check(message.requiresFullContentEncryption(), "RTT must require full-content encryption");
     check(message.rtt() && message.rtt()->actions.at(0).text == U" ",
           "Iris dropped RTT whitespace or retained source DOM");
     const auto serialized = message.toStanza(&endpoint.stream);
@@ -63,6 +64,7 @@ int main(int argc, char **argv)
     check(message.rtt()->sequence == 7 && message.rtt()->actions.at(0).text == U" ", "Caller mutated Message value");
     copy.clearRtt();
     check(!copy.rtt() && !message.rtt(), "RTT setter changed Iris explicit-sharing semantics");
+    check(!message.requiresFullContentEncryption(), "Removed RTT still requires full-content encryption");
     Message generated;
     generated.setRtt(Rtt::Event::New, 42,
                      { { Rtt::Kind::Insert, U"A\U0001f600B", {}, 1 }, { Rtt::Kind::Wait, {}, {}, 200 } }, U"optional");
