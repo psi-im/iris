@@ -964,10 +964,15 @@ EncryptionJob *Client::sendEncrypted(const QDomElement &stanza, EncryptedSession
         else
             resultGuard->fail(EncryptionJob::Error::Cancelled, QStringLiteral("Stanza was not dispatched"), metadata);
     };
-    if (job->isFinished())
+    if (job->isFinished()) {
         finish();
-    else
+    } else {
         connect(job, &EncryptionJob::finished, this, finish);
+        connect(job, &QObject::destroyed, result, [result] {
+            if (!result->isFinished())
+                result->fail(EncryptionJob::Error::Cancelled, QStringLiteral("Encryption operation was destroyed"));
+        });
+    }
     return result;
 }
 
@@ -1305,10 +1310,13 @@ void Client::sendMessage(Message &m)
 
 bool Client::sendMessage(Message &m, const std::function<bool()> &authorize)
 {
-    if (!hasStream() || (authorize && !authorize()))
+    const auto originalStream = d->stream;
+    if (!originalStream || (authorize && !authorize()))
         return false;
-    const auto stanza = m.toStanza(&stream(), jingleManager());
-    return !stanza.isNull() && sendStanza(stanza.element(), authorize);
+    const auto stanza = m.toStanza(originalStream.data(), jingleManager());
+    return !stanza.isNull() && sendStanza(stanza.element(), [&] {
+        return originalStream && d->stream == originalStream && (!authorize || authorize());
+    });
 }
 
 EncryptionJob *Client::sendMessageEncrypted(Message &m, const QString &methodId, const EncryptionContext &inputContext)
