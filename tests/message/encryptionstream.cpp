@@ -151,8 +151,14 @@ public:
     QList<Operation> pending;
     QString          id() const override { return QStringLiteral("test-deferred-incoming"); }
     QString          name() const override { return id(); }
-    Capabilities     capabilities() const override { return XmppStanza; }
+    Capabilities     capabilities() const override { return XmppStanza | Groupchat; }
     Features         features() const override { return {}; }
+    QString stanzaFingerprint(const QDomElement &stanza) const override
+    {
+        if (!canDecrypt(stanza))
+            return {};
+        return stanza.firstChildElement(QStringLiteral("encrypted")).attribute(QStringLiteral("digest"));
+    }
     bool             canDecrypt(const QDomElement &stanza) const override
     {
         return stanza.firstChildElement(QStringLiteral("encrypted")).namespaceURI()
@@ -164,6 +170,22 @@ public:
         Session(DeferredMethod *method, const EncryptionContext &base) :
             EncryptedSession(method->id(), base), method(method)
         {
+        }
+        EncryptionJob *doEncrypt(const QDomElement &stanza, const EncryptionContext &) override
+        {
+            QDomDocument doc;
+            auto outer = doc.importNode(stanza, false).toElement();
+            doc.appendChild(outer);
+            auto payload = doc.createElementNS(QStringLiteral("urn:psi:test:deferred-incoming"),
+                                               QStringLiteral("encrypted"));
+            payload.setAttribute(QStringLiteral("digest"), QStringLiteral("fixture-digest"));
+            outer.appendChild(payload);
+            EncryptionMetadata metadata;
+            metadata.methodId = method->id();
+            metadata.ciphertextFingerprint = method->stanzaFingerprint(outer);
+            auto *job = new EncryptionJob(this);
+            job->complete(outer, metadata);
+            return job;
         }
         EncryptionJob *doDecrypt(const QDomElement &stanza, const EncryptionContext &) override
         {
@@ -326,6 +348,26 @@ static void exercisePendingIncomingCancellation()
               "Deferred archive failure lost its envelope or exposed unauthenticated content");
     }
 
+    // Reconcile an encrypted echo from a provider other than OMEMO.
+    Message outgoing(room);
+    outgoing.setType(Message::Type::Groupchat);
+    outgoing.setId(QStringLiteral("generic-echo"));
+    outgoing.setBody(QStringLiteral("generic protected content"));
+    auto *echoJob = client.sendMessageEncrypted(outgoing, method.id(), {});
+    check(echoJob->success(), "Could not encrypt generic MUC echo");
+    QDomDocument echoDoc;
+    auto echo = echoDoc.importNode(echoJob->stanza(), true).toElement();
+    echoDoc.appendChild(echo);
+    echo.setAttribute(QStringLiteral("from"), room.bare() + QStringLiteral("/Bob"));
+    stream.inject(echo);
+    check(delivered == 5 && method.pending.size() == 4, "Generic MUC echo did not bypass decryption");
+    stream.inject(echo);
+    check(delivered == 5 && method.pending.size() == 4, "Generic MUC echo was delivered twice");
+    check(client.archivedGroupchatEcho(echo).documentElement().firstChildElement(QStringLiteral("body")).text()
+              == outgoing.body(),
+          "Generic MUC archive did not restore the matching ciphertext");
+    echoJob->deleteLater();
+
     injectHistory(QStringLiteral("obsolete"), QStringLiteral("Alice"), QStringLiteral("2026-01-01T00:00:03Z"));
     inject(QStringLiteral("obsolete-direct"));
     check(method.pending.size() == 6 && method.pending.at(4).job && method.pending.at(5).job,
@@ -334,7 +376,7 @@ static void exercisePendingIncomingCancellation()
     QPointer<EncryptionJob> obsoleteDirect  = method.pending.at(5).job;
     client.close();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    check(obsoleteArchive.isNull() && obsoleteDirect.isNull() && delivered == 4 && failed.size() == 2
+    check(obsoleteArchive.isNull() && obsoleteDirect.isNull() && delivered == 5 && failed.size() == 2
               && diagnostics.size() == 2,
           "Disconnect did not cancel pending direct and archive decryption jobs");
 }
