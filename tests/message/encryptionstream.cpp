@@ -349,40 +349,24 @@ static EncryptionJob *await(EncryptionJob *job)
     return job;
 }
 
-static void exerciseGuardedOutgoing()
+static void exerciseStanzaLifetime()
 {
     TestConnector connector;
     TestStream stream(&connector);
     Client client;
-    ConcurrentContextSession session;
     client.connectToStream(&stream, Jid(QStringLiteral("bob@example.test/device")));
-    const Jid peer(QStringLiteral("alice@example.test/desktop"));
-    for (bool revoke : { true, false }) {
-        bool allowed = true;
-        Message message(peer);
-        message.setBody(QStringLiteral("test"));
-        auto *job = client.sendMessageEncrypted(message, &session, {}, [&] { return allowed; });
-        check(!job->isFinished(), "Expected deferred outgoing encryption");
-        allowed = !revoke;
-        await(job);
-        check(job->success() == !revoke && stream.messages == (revoke ? 0 : 1),
-              "Revoked encrypted send reached the stream");
-        if (revoke)
-            check(job->error() == EncryptionJob::Error::Cancelled, "Wrong revoked send error");
-        job->deleteLater();
-    }
-    bool allowed = true;
+    Message message(Jid(QStringLiteral("alice@example.test/desktop")));
+    message.setBody(QStringLiteral("test"));
+    const auto stanza = message.toStanza(&stream);
+    auto permit = std::make_shared<bool>(true);
     const auto hook = QObject::connect(&client, &Client::stanzaElementOutgoing, &client,
-                                       [&](QDomElement &) { allowed = false; });
-    Message plain(peer);
-    plain.setBody(QStringLiteral("test"));
-    check(!client.sendMessage(plain, [&] { return allowed; }) && stream.messages == 1,
-          "Plaintext reached the stream after an outgoing hook revoked consent");
-    allowed = true;
-    auto *job = client.sendMessageEncrypted(plain, &session, {}, [&] { return allowed; });
-    check(!await(job)->success() && stream.messages == 1, "Encrypted send ignored an outgoing hook");
-    job->deleteLater();
+                                       [&](QDomElement &) { permit.reset(); });
+    check(!client.sendStanza(stanza.element(), std::weak_ptr<void>(permit)) && stream.messages == 0,
+          "Revoked stanza reached the stream after an outgoing hook");
     QObject::disconnect(hook);
+    permit = std::make_shared<bool>(true);
+    check(client.sendStanza(stanza.element(), std::weak_ptr<void>(permit)) && stream.messages == 1,
+          "Live stanza lifetime blocked a valid send");
     client.close();
 }
 
@@ -520,7 +504,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication  app(argc, argv);
     exerciseCapsAnnouncements();
-    exerciseGuardedOutgoing();
+    exerciseStanzaLifetime();
     EncryptionManager manager;
     StreamMethod      method;
     check(manager.registerMethod(&method), "Cannot register stream method");
@@ -586,6 +570,15 @@ int main(int argc, char **argv)
 
         // Explicit session calls reuse that session. Selecting only a method
         // creates a separate one-shot session and never consults host state.
+        Message draft(peerA);
+        draft.setRtt(Rtt::Event::New, 1, { { Rtt::Kind::Insert, U"private", {}, 1 } });
+        const auto beforeTyped = session->stanzaCalls;
+        check(!await(sessionA->encrypt(draft, stream))->success() && session->stanzaCalls == beforeTyped,
+              "Typed RTT reached a body-only session");
+        registeredMethod.fullContent = true;
+        check(await(sessionA->encrypt(draft, stream))->success()
+                  && session->lastContext.requireFullContent && stream.messages == 0,
+              "Typed encryption did not enforce full content or unexpectedly sent the message");
         const int previousCalls = session->stanzaCalls;
         check(await(client.sendEncrypted(testStanza, sessionA))->success() && session->stanzaCalls == previousCalls + 1,
               "Explicitly bound outgoing encryption did not reuse its session");

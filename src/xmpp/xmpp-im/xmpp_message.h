@@ -360,7 +360,6 @@ public:
     bool   fromStanza(const Stanza &s, bool useTimeZoneOffset, int timeZoneOffset);
 
 private:
-    friend class Client;
     friend class Forwarding;
     friend class JT_Message;
     friend class JT_PushMessage;

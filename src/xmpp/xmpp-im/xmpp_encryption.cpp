@@ -8,6 +8,8 @@
  */
 
 #include "xmpp_encryption.h"
+#include "xmpp_message.h"
+#include <iris/xmpp-core/xmpp_stanza.h>
 
 #include <QPointer>
 #include <QSet>
@@ -218,6 +220,24 @@ static EncryptionContext effectiveContext(const EncryptionContext &session, cons
     for (auto it = operation.options.cbegin(); it != operation.options.cend(); ++it)
         result.options.insert(it.key(), it.value());
     return result;
+}
+
+EncryptionJob *EncryptedSession::encrypt(const Message &message, Stream &stream, const EncryptionContext &operation)
+{
+    return encrypt(message, message.toStanza(&stream), operation);
+}
+
+EncryptionJob *EncryptedSession::encrypt(const Message &message, const Stanza &stanza,
+                                         const EncryptionContext &operation)
+{
+    if (stanza.isNull()) {
+        auto *job = new EncryptionJob(parent() ? parent() : this);
+        job->fail(EncryptionJob::Error::InvalidInput, QStringLiteral("Unable to serialize message"));
+        return job;
+    }
+    auto context = operation;
+    context.requireFullContent |= message.requiresFullContentEncryption();
+    return encrypt(stanza.element(), context);
 }
 
 EncryptionJob *EncryptedSession::encrypt(const QDomElement &xml, const EncryptionContext &operation)
