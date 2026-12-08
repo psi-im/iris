@@ -62,6 +62,7 @@ class Roster;
 class RosterItem;
 class S5BManager;
 class ServerInfoManager;
+class Stanza;
 class Stream;
 class Task;
 class TcpPortReserver;
@@ -120,6 +121,7 @@ public:
     // An explicitly named method uses a one-operation session; protocol owners
     // with established sessions pass them using the overload below.
     // Raw stanza callers must supply their own content-protection requirements.
+    // The returned job reports encryption, not transport delivery.
     EncryptionJob *sendEncrypted(const QDomElement &, const QString &methodId, const EncryptionContext &);
     EncryptionJob *sendEncrypted(const QDomElement &, EncryptedSession *session,
                                  const EncryptionContext &operation = {});
@@ -271,8 +273,6 @@ private slots:
 
 private:
     Stanza prepareOutgoingStanza(const QDomElement &, Stream *);
-    EncryptionJob *dispatchEncrypted(EncryptionJob *job, const QDomDocument &original,
-                                      const QString &methodId, Stream *stream);
     void scheduleCapsUpdate();
     void refreshCaps() const;
     CapsSpec capsForPresence(bool directed);
