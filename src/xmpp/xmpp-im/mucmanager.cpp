@@ -324,9 +324,10 @@ Jid MucManager::realJid(const Jid &occupant) const
 
 QString MucManager::echoKey(const Jid &room, const QString &id) { return room.bare() + QLatin1Char('\n') + id; }
 
-void MucManager::rememberEncryptedEcho(const QDomElement &original, const QString &methodId, const QString &fingerprint)
+void MucManager::rememberEncryptedEcho(const QDomElement &original, const EncryptionMetadata &metadata)
 {
-    if (methodId != QLatin1String("omemo") || original.attribute(QStringLiteral("type")) != QLatin1String("groupchat"))
+    if (metadata.methodId != QLatin1String("omemo")
+        || original.attribute(QStringLiteral("type")) != QLatin1String("groupchat"))
         return;
     const Jid     room(original.attribute(QStringLiteral("to")));
     const QString id   = original.attribute(QStringLiteral("id"));
@@ -339,7 +340,7 @@ void MucManager::rememberEncryptedEcho(const QDomElement &original, const QStrin
     echo.plaintext.appendChild(echo.plaintext.importNode(original, true));
     echo.occupant = item->jid;
     if (childElementsByTagNameNS(original, QStringLiteral("urn:xmpp:hints"), QStringLiteral("no-store")).isEmpty())
-        echo.fingerprint = fingerprint;
+        echo.fingerprint = metadata.details.value(QStringLiteral("omemoCiphertextFingerprint")).toString();
     const QString key = echoKey(room, id);
     pendingEchoes_.insert(key, echo);
     pendingOrder_.removeAll(key);

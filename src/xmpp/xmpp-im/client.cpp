@@ -914,27 +914,25 @@ EncryptionJob *Client::sendEncrypted(const QDomElement &stanza, EncryptedSession
     if (!session)
         return missingEncryptionSession(d->encryptionManager, {});
     const auto stream = d->stream;
-    const auto methodId = session->methodId();
     // Only messages need an echo projection; raw protocol stanzas do not.
     QDomDocument original;
     if ((stanza.localName().isEmpty() ? stanza.tagName() : stanza.localName()) == QLatin1String("message")
         && stanza.attribute(QStringLiteral("type")) == QLatin1String("groupchat"))
         original.appendChild(original.importNode(stanza, true));
     auto *job = session->encrypt(stanza, operation);
-    const auto finish = [this, job, original, methodId, stream] {
+    const auto finish = [this, job, original, stream] {
         if (!job->success()) {
             debug(QStringLiteral("Client: outgoing stanza encryption failed: %1").arg(job->errorString()));
             return;
         }
-        const auto fingerprint = original.isNull() ? QString()
-            : job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString();
+        const auto metadata = original.isNull() ? EncryptionMetadata {} : job->metadata();
         const auto outgoing = prepareOutgoingStanza(job->stanza(), stream.data());
         if (outgoing.isNull())
             return;
         // Register MUC echo only after outgoing hooks accept the stanza.
         // The transport may synchronously deliver the echo during write.
         if (!original.isNull())
-            d->mucManager->rememberEncryptedEcho(original.documentElement(), methodId, fingerprint);
+            d->mucManager->rememberEncryptedEcho(original.documentElement(), metadata);
         stream->write(outgoing);
     };
     if (job->isFinished())
