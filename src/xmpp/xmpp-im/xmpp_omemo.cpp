@@ -3777,8 +3777,15 @@ public:
         const auto encryptedKey = base64Element(ourKey, &keyOk);
         QByteArray payload;
         bool       payloadOk = true;
-        if (!payloadElement.isNull())
-            payload = base64Element(payloadElement, &payloadOk);
+        if (!payloadElement.isNull()) {
+            // Legacy AES-GCM encrypts an empty body to zero bytes. Its tag
+            // still arrives in the encrypted key and must be verified below.
+            if (protocol == OmemoProtocol::Legacy && payloadElement.firstChildElement().isNull()
+                && payloadElement.text().isEmpty())
+                payload = QByteArrayLiteral("");
+            else
+                payload = base64Element(payloadElement, &payloadOk);
+        }
         if (!keyOk || !payloadOk) {
             job->fail(EncryptionJob::Error::ProtocolError, QStringLiteral("OMEMO stanza contains invalid base64"));
             return job;

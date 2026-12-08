@@ -141,6 +141,38 @@ int main(int argc, char **argv)
             pump(alice, bob);
         check(legacyReceived, "Legacy injected-RTT regression did not reach Message delivery");
         QObject::disconnect(&recipient.client, nullptr, &legacyObserver, nullptr);
+
+        // Message::toStanza omits empty bodies. Build an explicit empty body
+        // to exercise the normal Legacy encoder and receiver on the wire.
+        auto emptyStanza = bodyOnly.toStanza(&sender.stream);
+        auto emptyMessage = emptyStanza.element();
+        auto emptyBody = emptyMessage.firstChildElement(QStringLiteral("body"));
+        check(!emptyBody.isNull(), "Empty body fixture is missing its body element");
+        while (!emptyBody.firstChild().isNull())
+            emptyBody.removeChild(emptyBody.firstChild());
+        emptyMessage.setAttribute(QStringLiteral("id"), QStringLiteral("legacy-empty"));
+        auto *legacyEmpty = wait(session->encrypt(emptyMessage, context), alice, bob);
+        check(legacyEmpty->success(), "Legacy empty body encryption failed");
+        const auto payload = legacyEmpty->stanza().elementsByTagNameNS(
+            QStringLiteral("eu.siacs.conversations.axolotl"), QStringLiteral("payload"));
+        check(payload.size() == 1 && payload.at(0).toElement().text().isEmpty(),
+              "Legacy empty body must retain its empty ciphertext element");
+        bool emptyReceived = false;
+        QObject emptyObserver;
+        QObject::connect(&recipient.client, &Client::messageReceived, &emptyObserver, [&](const Message &m) {
+            if (m.id() != QLatin1String("legacy-empty"))
+                return;
+            check(m.wasEncrypted() && m.body().isEmpty() && !m.body().isNull(),
+                  "Legacy empty body was not restored as explicit, authenticated content");
+            const auto *meta = recipient.client.currentEncryptionMetadata();
+            check(meta && !meta->protocolOnly && !meta->fullContentAuthenticated,
+                  "Legacy empty body must be delivered with body-only authentication");
+            emptyReceived = true;
+        });
+        recipient.stream.inject(legacyEmpty->stanza());
+        for (int i = 0; i < 30 && !emptyReceived; ++i)
+            pump(alice, bob);
+        check(emptyReceived, "Legacy empty body did not reach Message delivery");
         // The generic requirement must protect other extensions too, not just RTT.
         context.requireFullContent = true;
         auto *required             = wait(session->encrypt(bodyStanza.element(), context), alice, bob);
@@ -159,6 +191,6 @@ int main(int argc, char **argv)
     exercise(alice, bob);
     exercise(bob, alice);
     pep.clear();
-    qInfo("PASS: bidirectional OMEMO 2 / SCE bodyless RTT, Unicode, waits, whitespace, outer injection and legacy "
-          "rejection");
+    qInfo("PASS: bidirectional OMEMO 2 / SCE bodyless RTT, Unicode, waits, whitespace, outer injection, "
+          "authenticated empty legacy bodies and downgrade rejection");
 }
