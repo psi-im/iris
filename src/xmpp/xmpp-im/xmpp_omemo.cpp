@@ -323,11 +323,17 @@ namespace {
         return true;
     }
 
-    QByteArray base64Element(const QDomElement &element, bool *ok = nullptr)
+    QByteArray base64Element(const QDomElement &element, bool *ok = nullptr, bool allowEmpty = false)
     {
         const QByteArray encoded = element.text().trimmed().toLatin1();
+        if (encoded.isEmpty()) {
+            const bool valid = allowEmpty && !element.isNull() && element.firstChildElement().isNull();
+            if (ok)
+                *ok = valid;
+            return valid ? QByteArrayLiteral("") : QByteArray();
+        }
         const QByteArray decoded = QByteArray::fromBase64(encoded, QByteArray::AbortOnBase64DecodingErrors);
-        const bool       valid   = !encoded.isEmpty() && !decoded.isNull();
+        const bool       valid   = !decoded.isNull();
         if (ok)
             *ok = valid;
         return valid ? decoded : QByteArray();
@@ -3777,8 +3783,10 @@ public:
         const auto encryptedKey = base64Element(ourKey, &keyOk);
         QByteArray payload;
         bool       payloadOk = true;
+        // Legacy AES-GCM can have zero ciphertext bytes; its authentication tag
+        // travels with the encrypted key. An absent payload is still key transport.
         if (!payloadElement.isNull())
-            payload = base64Element(payloadElement, &payloadOk);
+            payload = base64Element(payloadElement, &payloadOk, protocol == OmemoProtocol::Legacy);
         if (!keyOk || !payloadOk) {
             job->fail(EncryptionJob::Error::ProtocolError, QStringLiteral("OMEMO stanza contains invalid base64"));
             return job;
