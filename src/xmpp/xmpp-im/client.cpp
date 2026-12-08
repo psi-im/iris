@@ -836,37 +836,35 @@ void Client::distributeDecrypted(const QDomElement &x, const EncryptionMetadata 
     }
 }
 
-void Client::send(const QDomElement &x)
+void Client::send(const QDomElement &x) { dispatchStanza(x); }
+
+bool Client::dispatchStanza(const QDomElement &x, const SendAuthorization &authorize)
 {
-    if (!d->stream)
-        return;
-
-    // QString out;
-    // QTextStream ts(&out, IO_WriteOnly);
-    // x.save(ts, 0);
-
-    // QString out = Stream::xmlToString(x);
-    // debug(QString("Client: outgoing: [\n%1]\n").arg(out));
-    // xmlOutgoing(out);
+    const QPointer<Client> self(this);
+    const auto stream = d->stream;
+    if (!stream)
+        return false;
 
     QDomElement e = addCorrectNS(x);
-    Stanza      s = d->stream->createStanza(e);
-    if (s.isNull()) { // e's namespace is not "jabber:client" or e.tagName is not in (message,presence,iq)
-        // printf("bad stanza??\n");
-        return;
-    }
-    emit stanzaElementOutgoing(e); // signal handler may change the node (TODO weird design?)
-    if (e.isNull()) {              // so it was changed by signal above
-        return;
-    }
-    QString out = s.toString();
-    // qWarning() << "Out: " << out;
-    debug(QString("Client: outgoing: [\n%1]\n").arg(out));
-    emit xmlOutgoing(out);
+    Stanza      s = stream->createStanza(e);
+    if (s.isNull())
+        return false;
+    emit stanzaElementOutgoing(e);
+    if (e.isNull() || !self || !stream || d->stream != stream)
+        return false;
 
-    // printf("x[%s] x2[%s] s[%s]\n", Stream::xmlToString(x).toLatin1(), Stream::xmlToString(e).toLatin1(),
-    // s.toString().toLatin1());
-    d->stream->write(s);
+    const QString out = s.toString();
+    debug(QStringLiteral("Client: outgoing: [\n%1]\n").arg(out));
+    if (!self || !stream || d->stream != stream)
+        return false;
+    emit xmlOutgoing(out);
+    if (!self || !stream || d->stream != stream || (authorize && !authorize()))
+        return false;
+    if (!self || !stream || d->stream != stream)
+        return false;
+
+    stream->write(s);
+    return true;
 }
 
 void Client::send(const QString &str)
@@ -901,30 +899,68 @@ EncryptionJob *Client::sendEncrypted(const QDomElement &stanza, const QString &m
 EncryptionJob *Client::sendEncrypted(const QDomElement &stanza, EncryptedSession *session,
                                      const EncryptionContext &operation)
 {
+    return sendEncrypted(stanza, session, operation, {});
+}
+
+EncryptionJob *Client::sendEncrypted(const QDomElement &stanza, EncryptedSession *session,
+                                     const EncryptionContext &operation, SendAuthorization authorize)
+{
+    auto *result = new EncryptionJob(d->encryptionManager);
+    const auto stream = d->stream;
+    if (!stream) {
+        result->fail(EncryptionJob::Error::NetworkError, QStringLiteral("No active XMPP stream"));
+        return result;
+    }
+    if (!session) {
+        result->fail(EncryptionJob::Error::NoSession, QStringLiteral("Encryption session is unavailable"));
+        return result;
+    }
+
     QDomDocument original;
     if (stanza.attribute(QStringLiteral("type")) == QLatin1String("groupchat"))
         original.appendChild(original.importNode(stanza, true));
-    const QString methodId = session ? session->methodId() : QString();
-    auto         *job      = session ? session->encrypt(stanza, operation) : nullptr;
-    if (!job) {
-        job = new EncryptionJob(d->encryptionManager);
-        job->fail(EncryptionJob::Error::NoSession, QStringLiteral("Encryption session is unavailable"));
-    }
-    auto finish = [this, job, original, methodId]() {
-        if (job->success()) {
-            d->mucManager->rememberEncryptedEcho(
-                original.documentElement(), methodId,
-                job->metadata().details.value(QStringLiteral("omemoCiphertextFingerprint")).toString());
-            send(job->stanza());
-        } else {
-            debug(QStringLiteral("Client: outgoing stanza encryption failed: %1").arg(job->errorString()));
+    const auto methodId = session->methodId();
+    auto      *encrypted = session->encrypt(stanza, operation);
+    const QPointer<EncryptionJob> pending(result);
+    const auto finish = [this, encrypted, pending, original, methodId, stream, authorize = std::move(authorize)] {
+        encrypted->deleteLater();
+        if (!pending)
+            return;
+        const auto metadata = encrypted->metadata();
+        if (!encrypted->success()) {
+            const auto code = encrypted->error();
+            const auto reason = encrypted->errorString();
+            debug(QStringLiteral("Client: outgoing stanza encryption failed: %1").arg(reason));
+            if (pending)
+                pending->fail(code, reason, metadata);
+            return;
         }
+        const auto ciphertext = encrypted->stanza();
+        bool denied = false;
+        const bool sent = stream && d->stream == stream && dispatchStanza(ciphertext, [&] {
+            denied = authorize && !authorize();
+            if (denied || !pending || !stream || d->stream != stream)
+                return false;
+            if (!original.isNull())
+                d->mucManager->rememberEncryptedEcho(
+                    original.documentElement(), methodId,
+                    metadata.details.value(QStringLiteral("omemoCiphertextFingerprint")).toString());
+            return true;
+        });
+        if (!pending)
+            return;
+        if (sent)
+            pending->complete(ciphertext, metadata);
+        else if (denied)
+            pending->fail(EncryptionJob::Error::Cancelled, QStringLiteral("Encrypted send was not authorized"), metadata);
+        else
+            pending->fail(EncryptionJob::Error::NetworkError, QStringLiteral("Encrypted stanza was not written"), metadata);
     };
-    if (job->isFinished())
+    if (encrypted->isFinished())
         finish();
     else
-        connect(job, &EncryptionJob::finished, this, finish);
-    return job;
+        connect(encrypted, &EncryptionJob::finished, this, finish);
+    return result;
 }
 
 EncryptionJob *Client::replyEncrypted(const QDomElement &stanza, const EncryptionMetadata &metadata)
@@ -1285,6 +1321,12 @@ EncryptionJob *Client::sendMessageEncrypted(Message &m, EncryptedSession *sessio
 
 EncryptionJob *Client::sendMessageEncrypted(Message &m, EncryptedSession *session, const EncryptionContext &operation)
 {
+    return sendMessageEncrypted(m, session, operation, {});
+}
+
+EncryptionJob *Client::sendMessageEncrypted(Message &m, EncryptedSession *session, const EncryptionContext &operation,
+                                            SendAuthorization authorize)
+{
     if (!hasStream()) {
         auto job = new EncryptionJob(d->encryptionManager);
         job->fail(EncryptionJob::Error::NetworkError, QStringLiteral("No active XMPP stream"));
@@ -1302,7 +1344,7 @@ EncryptionJob *Client::sendMessageEncrypted(Message &m, EncryptedSession *sessio
     m.setEncryptionProtocol(session->methodId());
     EncryptionContext context = operation;
     context.requireFullContent |= m.requiresFullContentEncryption();
-    return sendEncrypted(stanza.element(), session, context);
+    return sendEncrypted(stanza.element(), session, context, std::move(authorize));
 }
 
 void Client::sendSubscription(const Jid &jid, const QString &type, const QString &nick)

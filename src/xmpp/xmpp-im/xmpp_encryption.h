@@ -281,6 +281,7 @@ public:
     virtual bool              canDecrypt(const QDomElement &stanza) const                       = 0;
     // Concrete methods decide peer support; absent discovery must not be mistaken for rejection.
     virtual Availability availability(const Jid &peer) const;
+    virtual bool fullContentAvailable(const Jid &peer) const;
 
     // True only when the wire format rules out user content. This is a
     // read-only classification, independent of key availability or authentication.

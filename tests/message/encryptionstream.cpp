@@ -127,8 +127,10 @@ public:
             presences.append(stanza.toString());
         if (stanza.element().tagName() == QStringLiteral("iq"))
             iqs.append(stanza.toString());
+        if (stanza.element().tagName() == QStringLiteral("message"))
+            messages.append(stanza.toString());
     }
-    QStringList presences, iqs;
+    QStringList presences, iqs, messages;
     bool   stanzaAvailable() const override { return !incoming.isEmpty(); }
     Stanza read() override { return incoming.takeFirst(); }
     void   inject(const QDomElement &xml)
@@ -504,6 +506,8 @@ int main(int argc, char **argv)
     // sessions, and Iris never resolves or caches them by JID.
     {
         Client       client;
+        TestConnector connector;
+        TestStream   stream(&connector);
         StreamMethod registeredMethod;
         check(client.encryptionManager()->registerMethod(&registeredMethod),
               "Could not register a peer-specific method");
@@ -543,11 +547,28 @@ int main(int argc, char **argv)
         // Explicit session calls reuse that session. Selecting only a method
         // creates a separate one-shot session and never consults host state.
         const int previousCalls = session->stanzaCalls;
+        check(await(client.sendEncrypted(testStanza, sessionA))->error() == EncryptionJob::Error::NetworkError,
+              "Sending without a stream did not fail");
+        client.start(QStringLiteral("example.test"), QStringLiteral("bob"), {}, QStringLiteral("device"));
+        client.connectToServer(&stream, Jid(QStringLiteral("bob@example.test/device")));
         check(await(client.sendEncrypted(testStanza, sessionA))->success() && session->stanzaCalls == previousCalls + 1,
               "Explicitly bound outgoing encryption did not reuse its session");
         check(await(client.sendEncrypted(testStanza, registeredMethod.id(), peerBContext))->success()
                   && session->stanzaCalls == previousCalls + 1,
               "Method-only encryption unexpectedly reused a host-owned session");
+
+        check(stream.messages.size() == 2, "Ordinary encrypted sends did not reach the active stream");
+        ConcurrentContextSession deferred;
+        bool authorized = true;
+        auto *guarded = client.sendEncrypted(testStanza, &deferred, {}, [&] { return authorized; });
+        check(!guarded->isFinished(), "Guarded send did not wait for encryption");
+        authorized = false;
+        check(await(guarded)->error() == EncryptionJob::Error::Cancelled, "Revoked send did not report cancellation");
+        check(stream.messages.size() == 2, "Revoked send wrote a stanza");
+        authorized = true;
+        check(await(client.sendEncrypted(testStanza, &deferred, {}, [&] { return authorized; }))->success(),
+              "Authorized send did not complete successfully");
+        check(stream.messages.size() == 3, "Authorized send did not write exactly one stanza");
 
         // The host, not Client, controls when peer sessions are retired.
         client.close();

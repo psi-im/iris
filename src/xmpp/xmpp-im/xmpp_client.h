@@ -121,6 +121,11 @@ public:
     EncryptionJob *sendEncrypted(const QDomElement &, const QString &methodId, const EncryptionContext &);
     EncryptionJob *sendEncrypted(const QDomElement &, EncryptedSession *session,
                                  const EncryptionContext &operation = {});
+    // Called at the write boundary after asynchronous encryption. The send
+    // job reports Cancelled when authorization is denied.
+    using SendAuthorization = std::function<bool()>;
+    EncryptionJob *sendEncrypted(const QDomElement &, EncryptedSession *, const EncryptionContext &,
+                                 SendAuthorization authorize);
     EncryptionJob *replyEncrypted(const QDomElement &, const EncryptionMetadata &);
     void           clearSendQueue();
 
@@ -138,6 +143,8 @@ public:
     EncryptionJob *sendMessageEncrypted(Message &, const QString &methodId, const EncryptionContext &);
     EncryptionJob *sendMessageEncrypted(Message &, EncryptedSession *session);
     EncryptionJob *sendMessageEncrypted(Message &, EncryptedSession *session, const EncryptionContext &operation);
+    EncryptionJob *sendMessageEncrypted(Message &, EncryptedSession *, const EncryptionContext &,
+                                        SendAuthorization authorize);
     void           sendSubscription(const Jid &, const QString &, const QString &nick = QString());
     void           setPresence(const Status &);
 
@@ -277,6 +284,7 @@ private:
     void sendPresence(const Status &);
     void cleanup();
     void cancelPendingDecryptionJobs();
+    bool dispatchStanza(const QDomElement &, const SendAuthorization &authorize = {});
     void distribute(const QDomElement &);
     bool distributeEncryptedCarbon(const QDomElement &);
     void distributeDecrypted(const QDomElement &, const EncryptionMetadata *metadata,

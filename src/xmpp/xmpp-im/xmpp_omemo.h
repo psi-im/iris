@@ -85,6 +85,7 @@ public:
     bool                  canDecrypt(const QDomElement &stanza) const override;
     bool                  isProtocolOnlyStanza(const QDomElement &stanza) const override;
     Availability          availability(const Jid &peer) const override;
+    bool                  fullContentAvailable(const Jid &peer) const override;
     QString               checkMessageSend(const Jid &peer) const override;
     EncryptionJob        *prepareDecryptionRecovery(const EncryptionMetadata &metadata) override;
     EncryptionJob        *recoverDecryption(const EncryptionMetadata &metadata) override;
