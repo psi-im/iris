@@ -127,7 +127,10 @@ public:
             presences.append(stanza.toString());
         if (stanza.element().tagName() == QStringLiteral("iq"))
             iqs.append(stanza.toString());
+        if (stanza.element().tagName() == QStringLiteral("message"))
+            ++messages;
     }
+    int messages = 0;
     QStringList presences, iqs;
     bool   stanzaAvailable() const override { return !incoming.isEmpty(); }
     Stanza read() override { return incoming.takeFirst(); }
@@ -346,6 +349,43 @@ static EncryptionJob *await(EncryptionJob *job)
     return job;
 }
 
+static void exerciseGuardedOutgoing()
+{
+    TestConnector connector;
+    TestStream stream(&connector);
+    Client client;
+    ConcurrentContextSession session;
+    client.connectToStream(&stream, Jid(QStringLiteral("bob@example.test/device")));
+    const Jid peer(QStringLiteral("alice@example.test/desktop"));
+    for (bool revoke : { true, false }) {
+        bool allowed = true;
+        Message message(peer);
+        message.setBody(QStringLiteral("test"));
+        auto *job = client.sendMessageEncrypted(message, &session, {}, [&] { return allowed; });
+        check(!job->isFinished(), "Expected deferred outgoing encryption");
+        allowed = !revoke;
+        await(job);
+        check(job->success() == !revoke && stream.messages == (revoke ? 0 : 1),
+              "Revoked encrypted send reached the stream");
+        if (revoke)
+            check(job->error() == EncryptionJob::Error::Cancelled, "Wrong revoked send error");
+        job->deleteLater();
+    }
+    bool allowed = true;
+    const auto hook = QObject::connect(&client, &Client::stanzaElementOutgoing, &client,
+                                       [&](QDomElement &) { allowed = false; });
+    Message plain(peer);
+    plain.setBody(QStringLiteral("test"));
+    check(!client.sendMessage(plain, [&] { return allowed; }) && stream.messages == 1,
+          "Plaintext reached the stream after an outgoing hook revoked consent");
+    allowed = true;
+    auto *job = client.sendMessageEncrypted(plain, &session, {}, [&] { return allowed; });
+    check(!await(job)->success() && stream.messages == 1, "Encrypted send ignored an outgoing hook");
+    job->deleteLater();
+    QObject::disconnect(hook);
+    client.close();
+}
+
 static void exerciseCapsAnnouncements()
 {
     TestConnector connector;
@@ -480,6 +520,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication  app(argc, argv);
     exerciseCapsAnnouncements();
+    exerciseGuardedOutgoing();
     EncryptionManager manager;
     StreamMethod      method;
     check(manager.registerMethod(&method), "Cannot register stream method");
@@ -503,7 +544,10 @@ int main(int argc, char **argv)
     // The host owns peer sessions: different resources may use different
     // sessions, and Iris never resolves or caches them by JID.
     {
+        TestConnector connector;
+        TestStream stream(&connector);
         Client       client;
+        client.connectToStream(&stream, Jid(QStringLiteral("bob@example.test/device")));
         StreamMethod registeredMethod;
         check(client.encryptionManager()->registerMethod(&registeredMethod),
               "Could not register a peer-specific method");

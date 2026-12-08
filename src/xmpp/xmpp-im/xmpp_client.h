@@ -121,6 +121,10 @@ public:
     EncryptionJob *sendEncrypted(const QDomElement &, const QString &methodId, const EncryptionContext &);
     EncryptionJob *sendEncrypted(const QDomElement &, EncryptedSession *session,
                                  const EncryptionContext &operation = {});
+    // The guard is checked at dispatch, including after outgoing signal handlers.
+    // A send job succeeds only if its encrypted stanza reaches the original stream.
+    EncryptionJob *sendEncrypted(const QDomElement &, EncryptedSession *session,
+                                 const EncryptionContext &operation, std::function<bool()> authorize);
     EncryptionJob *replyEncrypted(const QDomElement &, const EncryptionMetadata &);
     void           clearSendQueue();
 
@@ -135,9 +139,12 @@ public:
 
     void           rosterRequest(bool withGroupsDelimiter = true);
     void           sendMessage(Message &);
+    bool           sendMessage(Message &, const std::function<bool()> &authorize);
     EncryptionJob *sendMessageEncrypted(Message &, const QString &methodId, const EncryptionContext &);
     EncryptionJob *sendMessageEncrypted(Message &, EncryptedSession *session);
     EncryptionJob *sendMessageEncrypted(Message &, EncryptedSession *session, const EncryptionContext &operation);
+    EncryptionJob *sendMessageEncrypted(Message &, EncryptedSession *session, const EncryptionContext &operation,
+                                        std::function<bool()> authorize);
     void           sendSubscription(const Jid &, const QString &, const QString &nick = QString());
     void           setPresence(const Status &);
 
@@ -268,6 +275,8 @@ private slots:
     void parseUnhandledStreamFeatures();
 
 private:
+    bool sendStanza(const QDomElement &, const std::function<bool()> &authorize = {},
+                    const std::function<void()> &beforeWrite = {});
     void scheduleCapsUpdate();
     void refreshCaps() const;
     CapsSpec capsForPresence(bool directed);
