@@ -4177,6 +4177,11 @@ bool OmemoEncryption::isProtocolOnlyStanza(const QDomElement &stanza) const
     return true;
 }
 
+bool OmemoEncryption::fullContentAvailable(const Jid &peer) const
+{
+    return (protocolsFor(peer) & readyProtocols()).testFlag(OmemoProtocol::Omemo2);
+}
+
 EncryptionMethod::Availability OmemoEncryption::availability(const Jid &peer) const
 {
     const auto unavailable = [this](OmemoProtocol protocol) {
