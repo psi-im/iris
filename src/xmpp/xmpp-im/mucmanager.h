@@ -71,9 +71,11 @@ private:
     struct Echo {
         QDomDocument plaintext;
         Jid          occupant;
+        QString      methodId;
         QString      fingerprint;
         QString      archiveId;
         bool         currentVisit = true;
+        bool         archiveAllowed = false;
     };
 
     Room          *findRoom(const Jid &room);

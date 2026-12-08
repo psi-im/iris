@@ -302,6 +302,8 @@ EncryptionMethod::Availability EncryptionMethod::availability(const Jid &) const
 
 bool EncryptionMethod::isProtocolOnlyStanza(const QDomElement &) const { return false; }
 
+QString EncryptionMethod::stanzaFingerprint(const QDomElement &) const { return {}; }
+
 QString EncryptionMethod::checkMessageSend(const Jid &) const { return {}; }
 
 EncryptionJob *EncryptionMethod::prepareDecryptionRecovery(const EncryptionMetadata &) { return unsupportedJob(this); }

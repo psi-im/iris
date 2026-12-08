@@ -638,7 +638,7 @@ void Client::distribute(const QDomElement &x)
                                                   : Message::DecryptionFailure::Failed);
                   emit messageReceived(failed);
               };
-        if (groupchat && method->id() == QLatin1String("omemo") && archiveReplay) {
+        if (groupchat && archiveReplay) {
             const auto confirmed = archivedGroupchatEcho(x);
             if (!confirmed.isNull()) {
                 EncryptionMetadata metadata;
@@ -650,7 +650,7 @@ void Client::distribute(const QDomElement &x)
                 return;
             }
         }
-        if (groupchat && method->id() == QLatin1String("omemo") && !archiveReplay) {
+        if (groupchat && !archiveReplay) {
             auto echo = d->mucManager->resolveEncryptedEcho(x, method->id());
             switch (echo.disposition) {
             case MucManager::EchoDisposition::Delivered:
