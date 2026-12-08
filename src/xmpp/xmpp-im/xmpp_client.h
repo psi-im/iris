@@ -272,7 +272,9 @@ private slots:
     void parseUnhandledStreamFeatures();
 
 private:
-    EncryptionJob *dispatchEncrypted(EncryptionJob *job, const QDomElement &original,
+    Stanza prepareOutgoingStanza(const QDomElement &, Stream *,
+                                 const std::optional<std::weak_ptr<void>> &lifetime = std::nullopt);
+    EncryptionJob *dispatchEncrypted(EncryptionJob *job, const QDomDocument &original,
                                       const QString &methodId, Stream *stream);
     void scheduleCapsUpdate();
     void refreshCaps() const;
