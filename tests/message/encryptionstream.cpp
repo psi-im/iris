@@ -569,13 +569,20 @@ int main(int argc, char **argv)
         // creates a separate one-shot session and never consults host state.
         Message draft(peerA);
         draft.setRtt(Rtt::Event::New, 1, { { Rtt::Kind::Insert, U"private", {}, 1 } });
-        const auto beforeTyped = session->stanzaCalls;
-        check(!await(sessionA->encrypt(draft, stream))->success() && session->stanzaCalls == beforeTyped,
-              "Typed RTT reached a body-only session");
+        const auto beforeRtt = session->stanzaCalls;
+        const auto draftStanza = draft.toStanza(&stream);
+        EncryptionContext fullContent;
+        fullContent.requireFullContent = true;
+        check(!await(sessionA->encrypt(draftStanza.element(), fullContent))->success()
+                  && session->stanzaCalls == beforeRtt,
+              "Full-content RTT reached a body-only session");
+        check(!await(client.sendMessageEncrypted(draft, sessionA))->success()
+                  && session->stanzaCalls == beforeRtt && stream.messages == 0,
+              "Message convenience API lost the full-content requirement");
         registeredMethod.fullContent = true;
-        check(await(sessionA->encrypt(draft, stream))->success()
+        check(await(sessionA->encrypt(draftStanza.element(), fullContent))->success()
                   && session->lastContext.requireFullContent && stream.messages == 0,
-              "Typed encryption did not enforce full content or unexpectedly sent the message");
+              "Explicit encryption lost full-content policy or unexpectedly sent the message");
         const int previousCalls = session->stanzaCalls;
         check(await(client.sendEncrypted(testStanza, sessionA))->success() && session->stanzaCalls == previousCalls + 1,
               "Explicitly bound outgoing encryption did not reuse its session");

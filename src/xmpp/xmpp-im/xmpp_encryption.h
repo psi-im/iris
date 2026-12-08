@@ -37,10 +37,6 @@
 #include <optional>
 
 namespace XMPP {
-class Client;
-class Message;
-class Stanza;
-class Stream;
 
 /** Common trust state for identity keys used by encryption methods. */
 enum class EncryptionTrustLevel : quint8 {
@@ -207,10 +203,9 @@ public:
     // Per-operation context is merged with the long-lived peer context.
     // Concurrent jobs never modify the session's base context.
     // Low-level XML callers must specify requireFullContent for sensitive
-    // extension content. The typed Message overload derives this policy automatically.
+    // extension content. Client::sendMessageEncrypted derives typed message policy.
     // Raw decryption results may include unauthenticated outer extensions;
     // inspect metadata().fullContentAuthenticated before interpreting them.
-    EncryptionJob *encrypt(const Message &message, Stream &stream, const EncryptionContext &operation = {});
     EncryptionJob *encrypt(const QDomElement &xml, const EncryptionContext &operation = {});
     EncryptionJob *decrypt(const QDomElement &xml, const EncryptionContext &operation = {});
     EncryptionJob *encrypt(const QByteArray &data);
@@ -243,9 +238,6 @@ protected:
     virtual EncryptionJob *doDecryptChunk(const QByteArray &chunk, bool final);
 
 private:
-    // Client already has a serialized message when retaining its MUC echo.
-    EncryptionJob *encrypt(const Message &message, const Stanza &stanza, const EncryptionContext &operation);
-    friend class Client;
     EncryptionJob *runStream(const QByteArray &chunk, bool encrypting, bool final);
     EncryptionJob *track(EncryptionJob *job);
     void           operationFinished(EncryptionJob *job);

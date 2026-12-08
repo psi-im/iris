@@ -1343,16 +1343,17 @@ EncryptionJob *Client::sendMessageEncrypted(Message &m, EncryptedSession *sessio
     if (m.id().isEmpty())
         m.setId(genUniqueId());
 
-    const auto stream = d->stream;
-    const auto methodId = session->methodId();
-    const auto stanza = m.toStanza(stream.data());
-    QDomDocument original;
-    if (m.type() == Message::Type::Groupchat && !stanza.isNull())
-        original.appendChild(original.importNode(stanza.element(), true));
-    auto *job = session->encrypt(m, stanza, operation);
+    const auto stanza = m.toStanza(d->stream.data());
+    if (stanza.isNull()) {
+        auto *job = new EncryptionJob(d->encryptionManager);
+        job->fail(EncryptionJob::Error::InvalidInput, QStringLiteral("Unable to serialize message"));
+        return job;
+    }
+    auto context = operation;
+    context.requireFullContent |= m.requiresFullContentEncryption();
     m.setWasEncrypted(true);
-    m.setEncryptionProtocol(methodId);
-    return dispatchEncrypted(job, original, methodId, stream.data());
+    m.setEncryptionProtocol(session->methodId());
+    return sendEncrypted(stanza.element(), session, context);
 }
 
 void Client::sendSubscription(const Jid &jid, const QString &type, const QString &nick)
