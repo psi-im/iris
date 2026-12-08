@@ -30,7 +30,6 @@
 #include <QObject>
 #include <QStringList>
 #include <functional>
-#include <memory>
 #include <optional>
 
 class ByteStream;
@@ -106,9 +105,8 @@ public:
 
     void send(const QDomElement &);
     void send(const QString &);
-    // Synchronous dispatch. A supplied lifetime can be revoked by its owner,
-    // including while outgoing signal handlers are running.
-    bool sendStanza(const QDomElement &, std::optional<std::weak_ptr<void>> lifetime = std::nullopt);
+    // Synchronous dispatch; returns false if no stanza was written.
+    bool sendStanza(const QDomElement &);
     // Iris owns protocol-scoped sessions. Applications own their conversation
     // sessions and decrypt incoming stanzas through this callback.
     // On groupchat archive replay the historical sender JID may be absent:
@@ -272,8 +270,7 @@ private slots:
     void parseUnhandledStreamFeatures();
 
 private:
-    Stanza prepareOutgoingStanza(const QDomElement &, Stream *,
-                                 const std::optional<std::weak_ptr<void>> &lifetime = std::nullopt);
+    Stanza prepareOutgoingStanza(const QDomElement &, Stream *);
     EncryptionJob *dispatchEncrypted(EncryptionJob *job, const QDomDocument &original,
                                       const QString &methodId, Stream *stream);
     void scheduleCapsUpdate();

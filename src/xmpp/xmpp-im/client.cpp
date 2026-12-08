@@ -838,39 +838,38 @@ void Client::distributeDecrypted(const QDomElement &x, const EncryptionMetadata 
 
 void Client::send(const QDomElement &x) { sendStanza(x); }
 
-bool Client::sendStanza(const QDomElement &x, std::optional<std::weak_ptr<void>> lifetime)
+bool Client::sendStanza(const QDomElement &x)
 {
     const auto stream = d->stream;
-    const auto stanza = prepareOutgoingStanza(x, stream.data(), lifetime);
+    const auto stanza = prepareOutgoingStanza(x, stream.data());
     if (stanza.isNull())
         return false;
     stream->write(stanza);
     return true;
 }
 
-Stanza Client::prepareOutgoingStanza(const QDomElement &x, Stream *expected,
-                                    const std::optional<std::weak_ptr<void>> &lifetime)
+Stanza Client::prepareOutgoingStanza(const QDomElement &x, Stream *expected)
 {
     const QPointer<Client> self(this);
     const QPointer<Stream> stream(expected);
-    if (!stream || d->stream != stream || (lifetime && lifetime->expired()))
+    if (!stream || d->stream != stream)
         return {};
 
     QDomElement e = addCorrectNS(x);
     if (stream->createStanza(e).isNull())
         return {};
     emit stanzaElementOutgoing(e);
-    if (!self || !stream || d->stream != stream || e.isNull() || (lifetime && lifetime->expired()))
+    if (!self || !stream || d->stream != stream || e.isNull())
         return {};
     const auto stanza = stream->createStanza(e);
     if (stanza.isNull())
         return {};
     const auto out = stanza.toString();
     debug(QStringLiteral("Client: outgoing: [\n%1]\n").arg(out));
-    if (!self || !stream || d->stream != stream || (lifetime && lifetime->expired()))
+    if (!self || !stream || d->stream != stream)
         return {};
     emit xmlOutgoing(out);
-    if (!self || !stream || d->stream != stream || (lifetime && lifetime->expired()))
+    if (!self || !stream || d->stream != stream)
         return {};
     return stanza;
 }

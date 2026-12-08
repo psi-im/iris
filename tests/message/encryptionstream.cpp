@@ -349,7 +349,7 @@ static EncryptionJob *await(EncryptionJob *job)
     return job;
 }
 
-static void exerciseStanzaLifetime()
+static void exerciseOutgoingStreamChange()
 {
     TestConnector connector;
     TestStream stream(&connector);
@@ -358,16 +358,13 @@ static void exerciseStanzaLifetime()
     Message message(Jid(QStringLiteral("alice@example.test/desktop")));
     message.setBody(QStringLiteral("test"));
     const auto stanza = message.toStanza(&stream);
-    auto permit = std::make_shared<bool>(true);
+    check(client.sendStanza(stanza.element()) && stream.messages == 1,
+          "Valid stanza was not written");
     const auto hook = QObject::connect(&client, &Client::stanzaElementOutgoing, &client,
-                                       [&](QDomElement &) { permit.reset(); });
-    check(!client.sendStanza(stanza.element(), std::weak_ptr<void>(permit)) && stream.messages == 0,
-          "Revoked stanza reached the stream after an outgoing hook");
+                                       [&](QDomElement &) { client.close(); });
+    check(!client.sendStanza(stanza.element()) && stream.messages == 1,
+          "Stanza reached a closed stream after an outgoing hook");
     QObject::disconnect(hook);
-    permit = std::make_shared<bool>(true);
-    check(client.sendStanza(stanza.element(), std::weak_ptr<void>(permit)) && stream.messages == 1,
-          "Live stanza lifetime blocked a valid send");
-    client.close();
 }
 
 static void exerciseCapsAnnouncements()
@@ -504,7 +501,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication  app(argc, argv);
     exerciseCapsAnnouncements();
-    exerciseStanzaLifetime();
+    exerciseOutgoingStreamChange();
     EncryptionManager manager;
     StreamMethod      method;
     check(manager.registerMethod(&method), "Cannot register stream method");
