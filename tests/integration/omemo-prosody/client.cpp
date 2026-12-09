@@ -241,7 +241,7 @@ public:
         succeeded(client.sendMessageEncrypted(message, OmemoEncryption::methodId(), context), id);
     }
 
-    void expect(const QString &id, bool sentCarbon)
+    void expect(const QString &id, Forwarding::Type forwarding)
     {
         await(this, &Endpoint::changed, [&] { return messages.contains(id); }, jid.full() + QLatin1Char(' ') + id);
         require(messages.value(id).size() == 1, QStringLiteral("Duplicate application delivery: ") + id);
@@ -249,8 +249,8 @@ public:
         const auto inner = message.displayMessage();
         require(inner.wasEncrypted() && inner.body() == QStringLiteral("Integration text ") + id,
                 QStringLiteral("Incorrect decoded message: ") + id);
-        require((message.forwarded().type() == Forwarding::ForwardedCarbonsSent) == sentCarbon,
-                QStringLiteral("Incorrect Carbon direction: ") + id);
+        require(message.forwarded().type() == forwarding,
+                QStringLiteral("Incorrect forwarding type: ") + id);
     }
 
     void expectControlTo(const Endpoint &recipient)
@@ -352,8 +352,8 @@ int main(int argc, char **argv)
     const auto first = QStringLiteral("ci-omemo-first");
     const auto second = QStringLiteral("ci-omemo-second");
     desktop.send(bob, profile, first);
-    bob.expect(first, false);
-    phone.expect(first, true);
+    bob.expect(first, Forwarding::ForwardedNone);
+    phone.expect(first, Forwarding::ForwardedCarbonsSent);
     if (protocol == OmemoProtocol::Omemo2) {
         // Both recipients established a session with Alice's desktop. The
         // sibling phone's ACK must not be routed back to itself.
@@ -363,11 +363,22 @@ int main(int argc, char **argv)
     desktop.dumpPep(QStringLiteral("first-send"));
     phone.carbons(false);
     desktop.send(bob, profile, second);
-    bob.expect(second, false);
+    bob.expect(second, Forwarding::ForwardedNone);
     desktop.dumpPep(QStringLiteral("second-send"));
     replayArchive(phone, bob, first, second);
     for (auto *endpoint : { &phone, &desktop, &bob })
         endpoint->dumpPep(QStringLiteral("archive"));
+
+    // Bob addresses Alice's desktop resource; the server must route a
+    // received Carbon to her other, Carbons-enabled resource (XEP-0280).
+    // Encryption still targets the bare JID's devices, not only the desktop.
+    phone.carbons(true);
+    const auto reply = QStringLiteral("ci-omemo-received-carbon");
+    bob.send(desktop, profile, reply);
+    desktop.expect(reply, Forwarding::ForwardedNone);
+    phone.expect(reply, Forwarding::ForwardedCarbonsReceived);
+    for (auto *endpoint : { &phone, &desktop, &bob })
+        endpoint->dumpPep(QStringLiteral("received-carbon"));
     qInfo().noquote() << "LIVE_OMEMO_RESULT=success" << profile;
     return 0;
 }

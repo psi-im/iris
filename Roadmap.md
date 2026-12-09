@@ -5,3 +5,10 @@
 - [x] Preserve verified cache reuse and remove departed occupant mappings.
 - [ ] Verify actual stanza counts against Prosody with unique and repeated caps hashes.
 - [ ] Integrate explicit demand and visibility gating in Psi.
+
+## RC: final OMEMO interoperability regression coverage
+
+- [x] Existing live three-resource tests cover PEP publication, encrypted sent Carbons, MAM decryption and Carbon/MAM deduplication for both wire profiles.
+- [x] Extend the existing fixture to require a decrypted received Carbon on the second device, with exact forwarding type and plaintext assertions on both recipient resources.
+- [ ] Validate both profiles in CI before merging; do not change production protocol behavior unless a defect is reproduced.
+- [ ] Review remaining live reconnect/device lifecycle and room-MAM coverage separately; reuse deterministic fixtures where they already cover the relevant failure.
