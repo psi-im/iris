@@ -44,6 +44,12 @@ int main(int argc, char **argv)
     check(caps->features(peer).test(transport), "Verified own-resource disco was not cached");
     XMPP::Jingle::Session session(client.jingleManager(), peer, XMPP::Jingle::Origin::Initiator);
     check(session.checkPeerCaps(transport), "Jingle cannot select a transport for another own resource");
+    const XMPP::Jid occupant(QStringLiteral("room@conference.example.test/nick"));
+    caps->observeCaps(occupant, spec);
+    check(caps->features(occupant).test(transport), "Observation failed to reuse verified cached caps");
+    caps->observeCaps(occupant, spec);
+    caps->disableCaps(occupant);
+    check(!caps->capsEnabled(occupant), "Departed occupant retained observed caps");
     caps->disableCaps(peer);
     check(!session.checkPeerCaps(transport), "Unavailable peer retained stale transport capabilities");
     return 0;
