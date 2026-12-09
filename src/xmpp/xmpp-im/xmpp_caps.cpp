@@ -201,7 +201,10 @@ DiscoItem CapsRegistry::disco(const QString &spec) const
 /**
  * \brief Default constructor.
  */
-CapsManager::CapsManager(Client *client) : QObject(client), client_(client), isEnabled_(true) { }
+CapsManager::CapsManager(Client *client) : QObject(client), client_(client), isEnabled_(true)
+{
+    connect(CapsRegistry::instance(), &CapsRegistry::registered, this, &CapsManager::capsRegistered);
+}
 
 CapsManager::~CapsManager() { }
 
@@ -340,7 +343,8 @@ void CapsManager::updateDisco(const Jid &jid, const DiscoItem &item)
 void CapsManager::capsRegistered(const CapsSpec &cs)
 {
     // Notify affected jids.
-    for (const QString &s : std::as_const(capsJids_[cs.flatten()])) {
+    const auto recipients = capsJids_.value(cs.flatten());
+    for (const QString &s : recipients) {
         // qDebug() << QString("caps.cpp: Notifying %1.").arg(s.replace('%',"%%"));
         emit capsChanged(s);
     }
