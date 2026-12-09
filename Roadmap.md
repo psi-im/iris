@@ -1,6 +1,7 @@
-# Iris RC dependency preparation
+# RC: MUC discovery traffic
 
-- [x] Verify published JDNS v3.1.4 tag and SDKs.
-- [x] Update locked JDNS revision without changing minimum supported version.
-- [ ] Run full Iris CI.
-- [ ] Merge after maintainer approval; publish Iris only after remaining RC blocker triage.
+- [x] Separate caps observation from network discovery, preserving the existing updateCaps API.
+- [x] Recognize MUC presence after parsing all children, regardless of XML order.
+- [x] Preserve verified cache reuse and remove departed occupant mappings.
+- [ ] Verify actual stanza counts against Prosody with unique and repeated caps hashes.
+- [ ] Integrate explicit demand and visibility gating in Psi.
