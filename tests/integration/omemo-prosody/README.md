@@ -22,7 +22,13 @@ probe waits only for the test server's TCP listener. This is test-only
 code; the synchronous-looking driver does not change production API
 or event-loop behavior.
 
-Further coverage: reconnect with preserved device state, device-list changes/retirement, members-only MUC with room MAM,
+The same run adds a third Alice device to the established conversation,
+checks its actual ciphertext recipient ID and received Carbon, recreates
+its client with retained key/trust stores, exchanges messages in both
+directions, retires the offline device via PEP and checks that subsequent
+ciphertexts exclude it while both remaining devices receive the message.
+
+Further coverage: members-only MUC with room MAM,
 PEP request budget assertions, and real-server publication error cases.
 Deterministic fixtures continue to cover deliberately reordered and
 malformed stanzas.

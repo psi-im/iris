@@ -12,3 +12,5 @@
 - [x] Extend the existing fixture to require a decrypted received Carbon on the second device, with exact forwarding type and plaintext assertions on both recipient resources.
 - [ ] Validate both profiles in CI before merging; do not change production protocol behavior unless a defect is reproduced.
 - [ ] Review remaining live reconnect/device lifecycle and room-MAM coverage separately; reuse deterministic fixtures where they already cover the relevant failure.
+- [x] Add live new-device discovery, reconnect with retained identity/trust and bidirectional ratchet exchange, and PEP retirement with ciphertext recipient assertions.
+- [ ] CI validation of the lifecycle scenarios; no production changes.

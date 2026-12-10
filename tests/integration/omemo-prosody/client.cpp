@@ -22,8 +22,10 @@
 #include <QHash>
 #include <QMap>
 #include <QPointer>
+#include <QSet>
 #include <QTimer>
 #include <functional>
+#include <memory>
 
 using namespace XMPP;
 
@@ -70,7 +72,9 @@ void succeeded(EncryptionJob *job, const QString &step)
 class Endpoint final : public QObject {
     Q_OBJECT
 public:
-    Endpoint(const QString &address, const QString &password) : jid(address), password_(password)
+    Endpoint(const QString &address, const QString &password,
+             const MemoryOmemoStorage &savedStorage = {}, const MemoryEncryptionTrustStorage &savedTrust = {})
+        : jid(address), storage(savedStorage), trust(savedTrust), password_(password)
     {
         omemo = new OmemoEncryption(&client, &storage, &trust);
         client.setIncomingEncryptedStanzaHandler([this](const QDomElement &stanza, const QString &method,
@@ -108,6 +112,18 @@ public:
         connect(&client, &Client::stanzaElementOutgoing, this, [this](QDomElement &stanza) {
             if (stanza.tagName() == QLatin1String("message")) {
                 const auto encrypted = stanza.firstChildElement(QStringLiteral("encrypted"));
+                const auto id = stanza.attribute(QStringLiteral("id"));
+                if (!encrypted.isNull() && id.startsWith(QLatin1String("ci-omemo-"))) {
+                    const auto keys = encrypted.elementsByTagName(QStringLiteral("key"));
+                    QSet<uint32_t> recipients;
+                    for (int i = 0; i < keys.size(); ++i) {
+                        bool ok = false;
+                        const auto rid = keys.at(i).toElement().attribute(QStringLiteral("rid")).toUInt(&ok);
+                        require(ok && rid != 0, QStringLiteral("Invalid encrypted recipient ID"));
+                        recipients.insert(rid);
+                    }
+                    wireRecipients.insert(id, recipients);
+                }
                 if (!encrypted.isNull() && encrypted.firstChildElement(QStringLiteral("payload")).isNull()) {
                     require(!stanza.firstChildElement(QStringLiteral("no-copy")).isNull()
                                 && !stanza.firstChildElement(QStringLiteral("private")).isNull(),
@@ -253,6 +269,24 @@ public:
                 QStringLiteral("Incorrect forwarding type: ") + id);
     }
 
+    void expectRecipients(const QString &id, const QSet<uint32_t> &included, const QSet<uint32_t> &excluded = {})
+    {
+        require(wireRecipients.contains(id), QStringLiteral("Missing encrypted wire stanza: ") + id);
+        const auto recipients = wireRecipients.value(id);
+        for (auto rid : included)
+            require(recipients.contains(rid), QStringLiteral("Missing recipient device: ") + QString::number(rid));
+        for (auto rid : excluded)
+            require(!recipients.contains(rid), QStringLiteral("Unexpected recipient device: ") + QString::number(rid));
+    }
+
+    bool activeDevice(const Jid &owner, OmemoProtocol protocol, uint32_t id) const
+    {
+        for (const auto &device : omemo->devices(owner))
+            if (device.protocol == protocol && device.id == id && device.active)
+                return true;
+        return false;
+    }
+
     void expectControlTo(const Endpoint &recipient)
     {
         await(this, &Endpoint::changed, [this] { return !controlTargets.isEmpty(); },
@@ -285,6 +319,7 @@ private:
     bool ready_ = false;
     QHash<QString, QPointer<EncryptedSession>> sessions;
     QMap<QString, int> pepRequests;
+    QHash<QString, QSet<uint32_t>> wireRecipients;
     QStringList controlTargets;
 };
 
@@ -379,6 +414,67 @@ int main(int argc, char **argv)
     phone.expect(reply, Forwarding::ForwardedCarbonsReceived);
     for (auto *endpoint : { &phone, &desktop, &bob })
         endpoint->dumpPep(QStringLiteral("received-carbon"));
+    // A new device joins an already established conversation. Refresh real PEP
+    // state, and require the new device in the actual outgoing ciphertext.
+    const auto tabletAddress = QStringLiteral("alice@localhost/tablet");
+    const auto tabletPassword = QStringLiteral("ci-alice");
+    auto tablet = std::make_unique<Endpoint>(tabletAddress, tabletPassword);
+    tablet->connectAndSetUp();
+    tablet->carbons(true);
+    const auto tabletId = tablet->omemo->ownDeviceId();
+    const auto phoneId = phone.omemo->ownDeviceId();
+    const auto desktopId = desktop.omemo->ownDeviceId();
+    const auto bobId = bob.omemo->ownDeviceId();
+    require(QSet<uint32_t>({tabletId, phoneId, desktopId, bobId}).size() == 4,
+            QStringLiteral("Device ID collision in lifecycle fixture"));
+    const auto aliceBare = desktop.jid.withResource({});
+    const auto bobBare = bob.jid.withResource({});
+    succeeded(bob.omemo->refreshDevices(aliceBare, protocol, true), QStringLiteral("Discover new device"));
+    require(bob.activeDevice(aliceBare, protocol, tabletId), QStringLiteral("New device is not active"));
+    const auto added = QStringLiteral("ci-omemo-new-device");
+    bob.send(desktop, profile, added);
+    bob.expectRecipients(added, {tabletId, phoneId, desktopId});
+    desktop.expect(added, Forwarding::ForwardedNone);
+    phone.expect(added, Forwarding::ForwardedCarbonsReceived);
+    tablet->expect(added, Forwarding::ForwardedCarbonsReceived);
+
+    // Recreate the actual client and stream with only the retained key/trust
+    // stores. No old client, pending job or encrypted session object survives.
+    const auto beforeReconnect = tablet->omemo->ownIdentityKey();
+    require(tablet->omemo->setTrustLevel(bobBare, bob.omemo->ownIdentityKey(),
+                                        EncryptionTrustLevel::ManuallyTrusted),
+            QStringLiteral("Cannot persist explicit trust for reconnect"));
+    const auto savedStorage = tablet->storage;
+    const auto savedTrust = tablet->trust;
+    tablet.reset();
+    tablet = std::make_unique<Endpoint>(tabletAddress, tabletPassword, savedStorage, savedTrust);
+    tablet->connectAndSetUp();
+    require(tablet->omemo->ownDeviceId() == tabletId && tablet->omemo->ownIdentityKey() == beforeReconnect,
+            QStringLiteral("Reconnect replaced device identity"));
+    require(tablet->omemo->trustLevel(bobBare, bob.omemo->ownIdentityKey()) == EncryptionTrustLevel::ManuallyTrusted,
+            QStringLiteral("Reconnect lost explicit trust"));
+    tablet->carbons(true);
+    const auto afterReconnect = QStringLiteral("ci-omemo-after-reconnect");
+    tablet->send(bob, profile, afterReconnect);
+    bob.expect(afterReconnect, Forwarding::ForwardedNone);
+    phone.expect(afterReconnect, Forwarding::ForwardedCarbonsSent);
+    const auto reconnectReply = QStringLiteral("ci-omemo-reconnect-reply");
+    bob.send(*tablet, profile, reconnectReply);
+    tablet->expect(reconnectReply, Forwarding::ForwardedNone);
+    phone.expect(reconnectReply, Forwarding::ForwardedCarbonsReceived);
+
+    // Retire an offline sibling using the actual PEP API. The bundle may
+    // remain, but no subsequent encrypted message may target that device.
+    tablet.reset();
+    succeeded(desktop.omemo->retireOwnDevice(tabletId, protocol), QStringLiteral("Retire offline device"));
+    succeeded(bob.omemo->refreshDevices(aliceBare, protocol, true), QStringLiteral("Refresh retired device list"));
+    require(!bob.activeDevice(aliceBare, protocol, tabletId), QStringLiteral("Retired device remains active"));
+    const auto retired = QStringLiteral("ci-omemo-retired-device");
+    bob.send(desktop, profile, retired);
+    bob.expectRecipients(retired, {phoneId, desktopId}, {tabletId});
+    desktop.expect(retired, Forwarding::ForwardedNone);
+    phone.expect(retired, Forwarding::ForwardedCarbonsReceived);
+    qInfo().noquote() << "LIVE_OMEMO_DEVICE_LIFECYCLE=success" << profile;
     qInfo().noquote() << "LIVE_OMEMO_RESULT=success" << profile;
     return 0;
 }
