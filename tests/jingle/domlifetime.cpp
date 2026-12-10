@@ -142,9 +142,18 @@ static void checkSharingLifetime()
           "HTTP extension lost during reserialization");
     check(unknown.size() == 1 && unknown.at(0).toElement().text() == QLatin1String("kept"),
           "Opaque source extension lost during reserialization");
-    FileSharing roundtrip(out.documentElement());
-    check(roundtrip.isValid() && roundtrip.file().mediaType() == QLatin1String("image/png"),
-          "SFS reserialization lost original file metadata");
+    // Metadata text tags inherit the file namespace on the wire. Qt's
+    // freshly constructed DOM does not populate their localName() until
+    // namespace-aware XML parsing, as happens on a receiving client.
+    QDomDocument received;
+    check(XMLHelper::parseDocument(received, QString::fromUtf8(out.toByteArray()), true),
+          "Cannot parse serialized SFS wire XML");
+    FileSharing roundtrip(received.documentElement());
+    check(roundtrip.isValid(), "SFS wire roundtrip lost required file metadata");
+    check(roundtrip.file().mediaType() == QLatin1String("image/png"),
+          "SFS wire roundtrip lost original file MIME");
+    check(roundtrip.file().name() == QLatin1String("sample.png") && roundtrip.file().size() == 5,
+          "SFS wire roundtrip lost original file name or size");
 }
 
 int main(int argc, char **argv)

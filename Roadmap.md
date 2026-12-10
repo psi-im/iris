@@ -26,3 +26,6 @@
 - [x] Isolate retained SFS URL/opaque source DOM in subtree-only owning documents, following the existing Jingle DOM lifetime policy. Preserve URL request extensions and unknown sources; do not retain whole decrypted message documents or change encryption.
 - [x] Extend the existing normal/sanitized DOM lifetime test with a nested encrypted URL and unknown source parsed from a completed EncryptionJob, including ownership isolation, destruction, copying, reparse and serialization.
 - [ ] Re-run Psi #1238 with this revision and establish whether the lifetime defect explains the observed SIGSEGV; keep the real HTTPS GUI test strict.
+- [x] Psi #1238 CI 48501032086 passes every scenario, including OMEMO 2 HTTPS attachments and clean exit on both peers with the subtree ownership fix; all seven Psi workflows green.
+- [x] Iris CI 48500950398 failed only the final new SFS roundtrip assertion, in normal and sanitizer jobs, not an ASan/UBSan report. Reparse the serialized wire XML with namespace processing before FileSharing construction because File::toMetadataXml creates inherited-namespace text tags; preserve MIME, validity, name and size assertions.
+- [ ] Confirm corrected normal/sanitizer regression and merge only after approval; then update Psi to the final merged gitlink.
