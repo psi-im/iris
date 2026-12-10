@@ -16,3 +16,6 @@
 - [ ] CI validation of the lifecycle scenarios; no production changes.
 - [x] Initial lifecycle CI 48435695920: Legacy passed; OMEMO 2 failed after tablet reconnect with a NoRecipients error on the phone. Preserve the failure and add metadata-only routing diagnostics (no ciphertext, bodies or key material) to distinguish a device-specific protocol stanza from application delivery.
 - [ ] Diagnose the OMEMO 2 failure before merging.
+- [x] Diagnostic run 48436750492 confirms the phone receives its own payload-free ACK to the disconnected tablet via direct delivery, not Carbon forwarding. Preserve strict application-message assertions; suppress only NoRecipients for structurally protocol-only stanzas in Client direct and Carbon dispatch. No change to the decryption API or cryptographic acceptance.
+- [x] Add deterministic coverage using an actual generated OMEMO 2 ACK misrouted to its sender and as a sent Carbon; keep existing missing-recipient application-message assertion.
+- [ ] Verify the production fix and full lifecycle CI before merge.

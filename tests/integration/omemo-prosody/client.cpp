@@ -92,7 +92,8 @@ public:
                                   + QLatin1Char('/') + key.attribute(QStringLiteral("rid")));
             }
             qInfo().noquote() << "OMEMO_IN" << jid.full() << "own=" << omemo->ownDeviceId()
-                              << from.full() << to.full() << "id=" << stanza.attribute(QStringLiteral("id"))
+                              << from.full() << to.full() << "type=" << stanza.attribute(QStringLiteral("type"))
+                              << "id=" << stanza.attribute(QStringLiteral("id"))
                               << "purpose=" << int(purpose) << "sid=" << header.attribute(QStringLiteral("sid"))
                               << "payload=" << !encrypted.firstChildElement(QStringLiteral("payload")).isNull()
                               << "recipients=" << recipients.join(QLatin1Char(','));
