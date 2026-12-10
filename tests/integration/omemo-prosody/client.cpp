@@ -82,6 +82,20 @@ public:
                                                         Client::EncryptionSessionPurpose purpose) {
             const Jid from(stanza.attribute(QStringLiteral("from")));
             const Jid to(stanza.attribute(QStringLiteral("to")));
+            const auto encrypted = stanza.firstChildElement(QStringLiteral("encrypted"));
+            const auto header = encrypted.firstChildElement(QStringLiteral("header"));
+            const auto keys = header.elementsByTagName(QStringLiteral("key"));
+            QStringList recipients;
+            for (int i = 0; i < keys.size(); ++i) {
+                const auto key = keys.at(i).toElement();
+                recipients.append(key.parentNode().toElement().attribute(QStringLiteral("jid"))
+                                  + QLatin1Char('/') + key.attribute(QStringLiteral("rid")));
+            }
+            qInfo().noquote() << "OMEMO_IN" << jid.full() << "own=" << omemo->ownDeviceId()
+                              << from.full() << to.full() << "id=" << stanza.attribute(QStringLiteral("id"))
+                              << "purpose=" << int(purpose) << "sid=" << header.attribute(QStringLiteral("sid"))
+                              << "payload=" << !encrypted.firstChildElement(QStringLiteral("payload")).isNull()
+                              << "recipients=" << recipients.join(QLatin1Char(','));
             const Jid peer = purpose == Client::EncryptionSessionPurpose::Carbon && from.bare() == jid.bare()
                 ? to : from;
             const auto key = method + QLatin1Char('|') + peer.full();
@@ -454,10 +468,12 @@ int main(int argc, char **argv)
     require(tablet->omemo->trustLevel(bobBare, bob.omemo->ownIdentityKey()) == EncryptionTrustLevel::ManuallyTrusted,
             QStringLiteral("Reconnect lost explicit trust"));
     tablet->carbons(true);
+    qInfo("OMEMO_LIFECYCLE_RECONNECTED");
     const auto afterReconnect = QStringLiteral("ci-omemo-after-reconnect");
     tablet->send(bob, profile, afterReconnect);
     bob.expect(afterReconnect, Forwarding::ForwardedNone);
     phone.expect(afterReconnect, Forwarding::ForwardedCarbonsSent);
+    qInfo("OMEMO_LIFECYCLE_REPLY_AFTER_RECONNECT");
     const auto reconnectReply = QStringLiteral("ci-omemo-reconnect-reply");
     bob.send(*tablet, profile, reconnectReply);
     tablet->expect(reconnectReply, Forwarding::ForwardedNone);
@@ -465,6 +481,7 @@ int main(int argc, char **argv)
 
     // Retire an offline sibling using the actual PEP API. The bundle may
     // remain, but no subsequent encrypted message may target that device.
+    qInfo("OMEMO_LIFECYCLE_RETIRING");
     tablet.reset();
     succeeded(desktop.omemo->retireOwnDevice(tabletId, protocol), QStringLiteral("Retire offline device"));
     succeeded(bob.omemo->refreshDevices(aliceBare, protocol, true), QStringLiteral("Refresh retired device list"));

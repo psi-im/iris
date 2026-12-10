@@ -14,3 +14,5 @@
 - [ ] Review remaining live reconnect/device lifecycle and room-MAM coverage separately; reuse deterministic fixtures where they already cover the relevant failure.
 - [x] Add live new-device discovery, reconnect with retained identity/trust and bidirectional ratchet exchange, and PEP retirement with ciphertext recipient assertions.
 - [ ] CI validation of the lifecycle scenarios; no production changes.
+- [x] Initial lifecycle CI 48435695920: Legacy passed; OMEMO 2 failed after tablet reconnect with a NoRecipients error on the phone. Preserve the failure and add metadata-only routing diagnostics (no ciphertext, bodies or key material) to distinguish a device-specific protocol stanza from application delivery.
+- [ ] Diagnose the OMEMO 2 failure before merging.
