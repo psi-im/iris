@@ -29,3 +29,9 @@
 - [x] Psi #1238 CI 48501032086 passes every scenario, including OMEMO 2 HTTPS attachments and clean exit on both peers with the subtree ownership fix; all seven Psi workflows green.
 - [x] Iris CI 48500950398 failed only the final new SFS roundtrip assertion, in normal and sanitizer jobs, not an ASan/UBSan report. Reparse the serialized wire XML with namespace processing before FileSharing construction because File::toMetadataXml creates inherited-namespace text tags; preserve MIME, validity, name and size assertions.
 - [ ] Confirm corrected normal/sanitizer regression and merge only after approval; then update Psi to the final merged gitlink.
+
+## RC: HTML serialization stability
+
+- [x] Handle absent HTML and XML elements without serialization work.
+- [x] Cover plain message and nonempty HTML serialization in the message styling test.
+- [ ] Verify on Qt 5 and Qt 6 CI, including Windows.
