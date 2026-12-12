@@ -43,6 +43,7 @@ prosodyctl --config "$cfg" check config
 if [[ "$mode" == stanza ]]; then
   prosodyctl --config "$cfg" register protocol01 localhost ci-pass-protocol01
   prosodyctl --config "$cfg" register protocol02 localhost ci-pass-protocol02
+  prosodyctl --config "$cfg" register protocol03 localhost ci-pass-protocol03
   if [[ -n "$jingle_bin" ]]; then
     prosodyctl --config "$cfg" register user01 localhost ci-pass-01
     prosodyctl --config "$cfg" register user02 localhost ci-pass-02
@@ -67,7 +68,7 @@ done
 [[ "$ready" == true ]]
 
 if [[ "$mode" == stanza ]]; then
-  timeout 60s "$bin" protocol01@localhost/alice ci-pass-protocol01 protocol02@localhost/bob ci-pass-protocol02 2>&1 | tee "$work/stanza.log"
+  timeout 180s "$bin" protocol01@localhost/alice ci-pass-protocol01 protocol02@localhost/bob ci-pass-protocol02 protocol03@localhost/sm ci-pass-protocol03 2>&1 | tee "$work/stanza.log"
   grep -F 'LIVE_PROTOCOL_RESULT=success' "$work/stanza.log"
   if [[ -n "$jingle_bin" ]]; then
     timeout 60s "$jingle_bin" user01@localhost ci-pass-01 2>&1 | tee "$work/jinglepub-clean.log"
