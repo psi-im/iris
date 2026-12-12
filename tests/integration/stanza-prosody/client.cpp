@@ -15,6 +15,8 @@
 using namespace XMPP;
 using IrisTest::XmppEndpoint;
 
+bool smReconnect(Client *receiver, const Jid &jid, const QString &password);
+
 namespace {
 
 constexpr auto XmlNs = "http://www.w3.org/XML/1998/namespace";
@@ -281,8 +283,8 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QCA::Initializer qca;
-    if (argc != 5) {
-        qCritical() << "Usage:" << argv[0] << "<alice-full-jid> <password> <bob-full-jid> <password>";
+    if (argc != 7) {
+        qCritical() << "Usage:" << argv[0] << "<alice-full-jid> <password> <bob-full-jid> <password> <sm-full-jid> <password>";
         return 2;
     }
 
@@ -311,6 +313,11 @@ int main(int argc, char **argv)
         qCritical() << "Could not connect both Prosody clients";
         return 1;
     }
+
+    const Jid smJid(QString::fromLocal8Bit(argv[5]));
+    if (!smJid.isValid() || smJid.resource().isEmpty() || smJid.bare() == aliceJid.bare()
+        || smJid.bare() == bobJid.bare() || !smReconnect(bob.client(), smJid, QString::fromLocal8Bit(argv[6])))
+        return 1;
 
     // Add small independent wire regressions here. Reuse the server and login
     // fixture; a case must use unique IDs and leave no pending callbacks.
