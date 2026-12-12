@@ -9,6 +9,7 @@
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_features.h>
 #include <iris/xmpp_tasks.h>
+#include <iris/xmpp_xmlcommon.h>
 #include <QDomDocument>
 
 static void check(bool condition, const char *message)
@@ -19,10 +20,39 @@ static void check(bool condition, const char *message)
     }
 }
 
+static void checkCapsVectors()
+{
+    using namespace XMPP;
+    const auto parse = [](const QString &contents) {
+        QDomDocument doc;
+        check(XMLHelper::parseDocument(doc, QStringLiteral("<query xmlns='http://jabber.org/protocol/disco#info'>")
+                                            + contents + QStringLiteral("</query>")), "Cannot parse caps vector");
+        return DiscoItem::fromDiscoInfoResult(doc.documentElement());
+    };
+    const QString identity = QStringLiteral("<identity category='client' type='pc' name='Exodus 0.9.1'/>");
+    const QString features = QStringLiteral("<feature var='http://jabber.org/protocol/caps'/>"
+                                           "<feature var='http://jabber.org/protocol/disco#info'/>"
+                                           "<feature var='http://jabber.org/protocol/disco#items'/>"
+                                           "<feature var='http://jabber.org/protocol/muc'/>");
+    const auto algo = QCryptographicHash::Sha1;
+    check(parse(identity + features).capsHash(algo) == QStringLiteral("QgayPKawpkPSDYmwT/WM94uAlu0="),
+          "Official XEP-0115 simple vector changed");
+    check(parse(identity + identity + features).capsHash(algo).isEmpty(), "Duplicate identity accepted");
+    check(parse(identity + features + features).capsHash(algo).isEmpty(), "Duplicate feature accepted");
+    const auto malformed = QStringLiteral("<x xmlns='jabber:x:data' type='result'>"
+                                         "<field var='FORM_TYPE' type='hidden'><value>a</value><value>b</value></field></x>");
+    check(parse(identity + features + malformed).capsHash(algo).isEmpty(), "Conflicting FORM_TYPE accepted");
+    const auto ignored = QStringLiteral("<x xmlns='jabber:x:data' type='result'>"
+                                       "<field var='FORM_TYPE' type='text-single'><value>a</value></field></x>");
+    check(parse(identity + features + ignored).capsHash(algo) == parse(identity + features).capsHash(algo),
+          "Nonhidden FORM_TYPE was not ignored");
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QCA::Initializer qca;
+    checkCapsVectors();
     XMPP::Client     client;
     client.start(QStringLiteral("example.test"), QStringLiteral("owner"), QString(), QStringLiteral("desktop"));
     auto *caps = client.capsManager();

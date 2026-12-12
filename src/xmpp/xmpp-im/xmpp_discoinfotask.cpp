@@ -81,7 +81,7 @@ const DiscoItem &DiscoInfoTask::item() const { return d->item; }
 
 void DiscoInfoTask::onGo()
 {
-    if (d->allowCache && client()->capsManager()->isEnabled()) {
+    if (d->allowCache && d->node.isEmpty() && client()->capsManager()->isEnabled()) {
         d->item = client()->capsManager()->disco(d->jid);
         if (!d->item.features().isEmpty() || d->item.identities().count()) {
             QTimer::singleShot(0, this, SLOT(cachedReady())); // to be consistent with network requests
@@ -131,7 +131,8 @@ bool DiscoInfoTask::take(const QDomElement &x)
         }
         d->item = DiscoItem::fromDiscoInfoResult(query);
         d->item.setJid(d->jid);
-        if (d->allowCache && client()->capsManager()->isEnabled()) {
+        if (d->allowCache && client()->capsManager()->isEnabled()
+            && (d->node.isEmpty() || d->node == client()->capsManager()->capsSpec(d->jid).flatten())) {
             client()->capsManager()->updateDisco(d->jid, d->item);
         }
 

@@ -400,6 +400,7 @@ void XData::fromXml(const QDomElement &e)
     d->instructions = subTagText(e, "instructions");
 
     d->fields.clear();
+    d->registrarType.clear();
 
     QDomNode n = e.firstChild();
     for (; !n.isNull(); n = n.nextSibling()) {
@@ -475,6 +476,8 @@ QDomElement XData::toXml(QDomDocument *doc, bool submitForm) const
 
     if (!d->fields.isEmpty()) {
         for (const auto &f : std::as_const(d->fields)) {
+            if (!d->registrarType.isEmpty() && f.type() == Field::Field_Hidden && f.var() == QLatin1String("FORM_TYPE"))
+                continue;
             if (!(submitForm && f.var().isEmpty()))
                 x.appendChild(f.toXml(doc, submitForm));
         }

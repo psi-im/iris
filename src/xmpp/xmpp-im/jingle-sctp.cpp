@@ -57,7 +57,7 @@ namespace XMPP { namespace Jingle { namespace SCTP {
 
     QDomElement ChannelElement::toXml(QDomDocument *doc) const
     {
-        auto el = doc->createElementNS(ns(), QLatin1String("channel"));
+        auto el = doc->createElementNS(webrtcDcNs(), QLatin1String("channel"));
         el.setAttribute(QLatin1String("id"), id);
         el.setAttribute(QLatin1String("maxPacketLifeTime"), maxPacketLifeTime);
         el.setAttribute(QLatin1String("maxRetransmits"), maxRetransmits);

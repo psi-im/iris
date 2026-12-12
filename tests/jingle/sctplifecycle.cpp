@@ -2,6 +2,7 @@
 #include "jingle-webrtc-datachannel_p.h"
 
 #include <QCoreApplication>
+#include <QDomDocument>
 #include <QElapsedTimer>
 #include <QNetworkDatagram>
 #include <QQueue>
@@ -70,6 +71,17 @@ int fail(const char *message)
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+
+    QDomDocument doc;
+    ChannelElement channel;
+    channel.id = 3;
+    channel.negotiated = true;
+    channel.protocol = QStringLiteral("ft");
+    const auto element = channel.toXml(&doc);
+    ChannelElement parsed;
+    if (element.namespaceURI() != webrtcDcNs() || !parsed.parse(element) || parsed.id != channel.id
+        || parsed.negotiated != channel.negotiated || parsed.protocol != channel.protocol)
+        qFatal("SCTP channel XML did not round-trip");
 
     Association left(nullptr);
     Association right(nullptr);

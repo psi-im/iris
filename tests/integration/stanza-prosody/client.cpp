@@ -253,9 +253,7 @@ bool discoCaps(Client *requester, Client *responder)
     qInfo().noquote() << "DISCO_LANGUAGE_RESULT typedIdentity=" << typedIdentity
                       << "expectedHash=" << caps.version() << "receivedHash=" << computedHash;
 
-    // Report protocol spelling independently of the functional round trip.
-    // A legacy spelling is a diagnostic, not a reason to change production
-    // code in this infrastructure PR; the maintainer will decide separately.
+    // Require the standard wire spelling as well as the functional round trip.
     const bool standardWire = outgoingLanguage.standard == identity.lang
         && incomingLanguage.standard == identity.lang
         && outgoingLanguage.legacy.isEmpty() && incomingLanguage.legacy.isEmpty();
@@ -263,6 +261,7 @@ bool discoCaps(Client *requester, Client *responder)
 
     return check(finished, "Disco request timed out")
         && check(success, "Disco request failed")
+        && check(standardWire, "Disco identity did not use xml:lang")
         && check(wireIdentity && outgoingLanguage.found && incomingLanguage.found,
                  "Disco identity namespace or attributes changed or capture missing")
         && check(typedIdentity, "Disco identity changed")
