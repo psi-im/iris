@@ -44,3 +44,11 @@
 - [x] Check sorted unique XEP identifiers, status count, balanced XML elements and README cross-reference.
 - [ ] Verify published PPA series and architectures on Launchpad and smoke-test installation of the current binary packages.
 - [ ] Independently validate RDF/XML and review exact XEP revision conformance and introduction versions before publishing those optional DOAP properties; do not infer them from wire namespaces.
+
+### Detailed XEP revision audit
+
+- [x] Define completeness at the Iris library boundary rather than the client UI boundary.
+- [x] Pass 1: 16 XEPs with verified document revisions, code evidence and explicit limitations in `docs/xep-audit.md`; add XEP-0431 to DOAP.
+- [ ] Audit remaining 80 preliminary entries in protocol-family batches; no guessed XEP revisions.
+- [ ] Recheck omitted protocol mappings and verify final RDF/XML with a standards-compliant parser.
+- [ ] Address identified implementation gaps in separate tested changes; prioritize ordinary retraction reason/tombstones and wire validation.
