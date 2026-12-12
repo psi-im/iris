@@ -65,3 +65,9 @@
 - [x] Share the existing live Prosody endpoint with an independent generic stanza test executable and run both in the same CI build/server.
 - [x] Add message extension and localized body round-trip; add a real disco#info/caps round-trip. Leave disco identity language handling unchanged at maintainer request.
 - [ ] Confirm live Prosody CI and Qt baseline builds before merge. Add focused cases to this suite for subsequent namespace/interoperability fixes without creating new server jobs.
+
+## RC: HTML serialization stability
+
+- [x] Handle absent HTML and XML elements without serialization work.
+- [x] Cover plain message and nonempty HTML serialization in the message styling test.
+- [ ] Verify corrected regression on Qt 5 and Qt 6 CI, including Windows.
