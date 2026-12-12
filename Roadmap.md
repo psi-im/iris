@@ -52,6 +52,7 @@
 - [x] Pass 2: 19 additional revision audits; correct Entity Time mapping, add XEP-0068, record concrete form/disco/SM gaps.
 - [x] Pass 3: 19 additional revision audits; add XEP-0223, document PubSub/MAM/administration/legacy bookmarks and forwarding gaps.
 - [x] Pass 4: 8 additional revision audits; distinguish legacy OMEMO, modern OMEMO and experimental JET mapping; add XEP-0414; document EME, prekey and opt-out gaps.
-- [ ] Audit remaining 37 preliminary entries in protocol-family batches; no guessed XEP revisions.
+- [x] Pass 5: 19 additional revision audits; Jingle, RTP, ICE, SCTP, SXE and bytestreams; record extdisco and active recovery gaps.
+- [ ] Audit remaining 18 preliminary entries in protocol-family batches; no guessed XEP revisions.
 - [ ] Recheck omitted protocol mappings and verify final RDF/XML with a standards-compliant parser.
 - [ ] Address identified implementation gaps in separate tested changes; prioritize ordinary retraction reason/tombstones and wire validation.
