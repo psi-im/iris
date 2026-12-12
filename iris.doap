@@ -31,7 +31,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0004.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Data Forms parsing and serialization, including media elements; application handles form presentation and validation.</xmpp:note>
+        <xmpp:version>2.13.2</xmpp:version>
+        <xmpp:note xml:lang="en">All form and field types, field validation, options and media fields are supported. Multi-item results are read-only; reported field types and multiple values in result cells are lost, and reported/item serialization is missing.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -58,8 +59,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0030.html"/>
-        <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang="en">Client-side disco info/items queries and local disco replies (JT_DiscoItems, JT_ServInfo, DiscoItem).</xmpp:note>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:version>2.5.0</xmpp:version>
+        <xmpp:note xml:lang="en">Disco info/items requests, item publication, identities, features, extended forms and capability-node info responses. No reusable responder for disco#items (including an empty result).</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -94,7 +96,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0049.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Private XML storage tasks for bookmarks and roster group delimiter.</xmpp:note>
+        <xmpp:version>1.2</xmpp:version>
+        <xmpp:note xml:lang="en">Private XML storage used for legacy bookmarks and roster group delimiters. Missing public generic get/set task for arbitrary application XML namespaces.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -107,8 +110,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0055.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Search forms and search IQ tasks.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.3</xmpp:version>
+        <xmpp:note xml:lang="en">Legacy search field requests/submission and results, plus extended XData search forms. Caller supplies search criteria and consumes results; multi-valued XData result cells have the generic XEP-0004 limitation.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -136,7 +140,16 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0066.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Message OOB URL and description parsing/serialization (jabber:x:oob); IQ OOB not claimed.</xmpp:note>
+        <xmpp:version>1.6</xmpp:version>
+        <xmpp:note xml:lang="en">Message OOB URLs and descriptions supported; no typed jabber:iq:oob request/response task.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0068.html"/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:version>1.3.0</xmpp:version>
+        <xmpp:note xml:lang="en">Standardized FORM_TYPE and field-name/value representation. Missing validation of repeated or malformed FORM_TYPE fields before interpreting a form.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -150,14 +163,16 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0077.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">In-band account registration, password change and unregister IQ tasks.</xmpp:note>
+        <xmpp:version>2.4</xmpp:version>
+        <xmpp:note xml:lang="en">Account registration, legacy and XData form submission, password change, removal and registered flag. No typed registration stream-feature detection or out-of-band registration redirect parsing.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0078.html"/>
         <xmpp:status>deprecated</xmpp:status>
-        <xmpp:note xml:lang="en">Legacy non-SASL authentication.</xmpp:note>
+        <xmpp:version>2.5</xmpp:version>
+        <xmpp:note xml:lang="en">Legacy non-SASL authentication retained for compatibility with historical servers; superseded by RFC 6120 SASL.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -178,7 +193,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0092.html"/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang="en">Software version requests and responses.</xmpp:note>
+        <xmpp:version>1.1</xmpp:version>
+        <xmpp:note xml:lang="en">Software version queries and replies with application-provided name, version and OS information.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -206,21 +222,24 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0115.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Entity capabilities hashing, registry/cache and disco lookup/verification.</xmpp:note>
+        <xmpp:version>1.6.0</xmpp:version>
+        <xmpp:note xml:lang="en">Capabilities advertisement, discovery, verification and shared cache implemented. Verification does not fully reject invalid duplicate identities/features or malformed FORM_TYPE; identity language is read/written as lang rather than xml:lang.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0128.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Extended service discovery information and form fields.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.1</xmpp:version>
+        <xmpp:note xml:lang="en">Extended disco info forms can be parsed, generated and accessed by registered FORM_TYPE. Applications provide application-specific form data.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0138.html"/>
-        <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang="en">Zlib stream compression negotiation and codec.</xmpp:note>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:version>2.1</xmpp:version>
+        <xmpp:note xml:lang="en">Legacy zlib stream-compression negotiation and codec retained; XEP is obsolete and not recommended for new deployments.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -305,21 +324,32 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0198.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Client-side stream management acknowledgements, resumption and stanza tracking.</xmpp:note>
+        <xmpp:version>1.6.3</xmpp:version>
+        <xmpp:note xml:lang="en">SM v3 enable/ack/resume, queue, replay and resumption location implemented. Incomplete failure recovery: failed resume ignores optional h acknowledgement; enable failure does not explicitly continue without SM. Excessive acknowledgement count is not rejected; SASL2/BIND2 inline SM absent.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0199.html"/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:version>2.0.1</xmpp:version>
+        <xmpp:note xml:lang="en">Incoming ping responder and advertised support. No reusable outgoing XMPP ping task found; whitespace keepalive and SM acknowledgements are not XEP-0199 pings.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0202.html"/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang="en">Ping IQ and pong task.</xmpp:note>
+        <xmpp:version>2.0</xmpp:version>
+        <xmpp:note xml:lang="en">Entity Time request and response, UTC and timezone-offset conversion.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0203.html"/>
-        <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang="en">Delayed-delivery timestamp parsing and serialization.</xmpp:note>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:version>2.0</xmpp:version>
+        <xmpp:note xml:lang="en">Modern delay timestamps in message/presence and forwarding; legacy timestamp compatibility. No complete typed delayed-delivery metadata preserving optional sender and reason.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -332,8 +362,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0221.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Data Forms media element model; presentation handled by application.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0</xmpp:version>
+        <xmpp:note xml:lang="en">Media element codec, dimensions, alternate URI/MIME representations and media-type matching. BoB helper is available for cid references; decoding and presentation are caller responsibilities.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -346,8 +377,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0232.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Software information form support in service discovery.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.3</xmpp:version>
+        <xmpp:note xml:lang="en">Software information data form generated for discovery; remote form accessed through CapsManager and generic XData APIs.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -448,13 +480,6 @@
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0313.html"/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:note xml:lang="en">MAM v2 query, paging, filters and forwarded results; storage/deduplication policy supplied by application.</xmpp:note>
-      </xmpp:SupportedXep>
-    </implements>
-    <implements>
-      <xmpp:SupportedXep>
-        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0319.html"/>
-        <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang="en">Entity time request and reply tasks.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -656,8 +681,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0440.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">SASL channel-binding feature handling; available binding types and mechanisms depend on the SASL/TLS backend.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.0</xmpp:version>
+        <xmpp:note xml:lang="en">Client reads advertised channel-binding types and intersects them with available TLS provider types; configures SASL binding or removes unusable PLUS mechanisms. QCA/provider support is required.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
