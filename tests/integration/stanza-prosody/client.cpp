@@ -10,6 +10,7 @@
 #include <QDomDocument>
 #include <QEventLoop>
 #include <QTimer>
+#include <QXmlStreamReader>
 
 using namespace XMPP;
 using IrisTest::XmppEndpoint;
@@ -131,11 +132,62 @@ bool messageNamespaces(Client *sender, Client *receiver)
         && check(received.processingHints().testFlag(Message::NoCopy), "Processing hint missing");
 }
 
+// Use the streaming XML reader as an independent check of the attribute
+// spelling/namespace, without QDom's local-name lookup rules.
+struct IdentityLanguage {
+    QString standard;
+    QString legacy;
+    bool found = false;
+};
+
+IdentityLanguage readIdentityLanguage(const QString &xml)
+{
+    QXmlStreamReader reader(QStringLiteral("<stream xmlns='jabber:client'>") + xml
+                            + QStringLiteral("</stream>"));
+    while (!reader.atEnd()) {
+        if (reader.readNext() != QXmlStreamReader::StartElement
+            || reader.name() != QLatin1String("identity") || reader.namespaceUri() != QLatin1String(DiscoNs))
+            continue;
+        IdentityLanguage result;
+        result.found = true;
+        result.standard = reader.attributes().value(QLatin1String(XmlNs), QStringLiteral("lang")).toString();
+        result.legacy = reader.attributes().value(QStringLiteral("lang")).toString();
+        return result;
+    }
+    return {};
+}
+
+bool discoLanguageRead()
+{
+    bool ok = true;
+    for (const auto &attribute : { QStringLiteral("xml:lang='fr'"), QStringLiteral("lang='fr'") }) {
+        const auto xml = QStringLiteral("<query xmlns='http://jabber.org/protocol/disco#info'>"
+                                        "<identity category='client' type='pc' name='Iris' ")
+            + attribute + QStringLiteral("/></query>");
+        const auto doc = parseWire(xml);
+        const auto item = DiscoItem::fromDiscoInfoResult(doc.documentElement().firstChildElement());
+        const auto independent = readIdentityLanguage(xml);
+        const auto expected = DiscoItem::Identity(QStringLiteral("client"), QStringLiteral("pc"),
+                                                   QStringLiteral("fr"), QStringLiteral("Iris"));
+        const bool parsed = item.identities().size() == 1 && item.identities().first() == expected;
+        const bool standard = attribute.startsWith(QLatin1String("xml:"));
+        const bool control = independent.found
+            && (standard ? independent.standard == expected.lang && independent.legacy.isEmpty()
+                         : independent.legacy == expected.lang && independent.standard.isEmpty());
+        qInfo().noquote() << "DISCO_LANGUAGE_CONTROL" << attribute << "independent=" << control
+                          << "iris=" << parsed;
+        ok = check(control, "Independent XML reader failed known input") && ok;
+        ok = check(parsed, "Iris did not preserve the incoming identity language") && ok;
+    }
+    return ok;
+}
+
 bool discoCaps(Client *requester, Client *responder)
 {
     QObject scope;
+    const bool readControl = discoLanguageRead();
     const auto identity = DiscoItem::Identity(QStringLiteral("client"), QStringLiteral("pc"),
-                                              QString(), QStringLiteral("Iris protocol test"));
+                                              QStringLiteral("fr"), QStringLiteral("Iris protocol test"));
     responder->setIdentity(identity);
     const auto caps = responder->caps();
     if (!check(caps.isValid() && caps.hashAlgorithm().has_value(), "Responder caps not available"))
@@ -143,6 +195,26 @@ bool discoCaps(Client *requester, Client *responder)
 
     const auto node = caps.flatten();
     bool wireIdentity = false;
+    IdentityLanguage outgoingLanguage;
+    IdentityLanguage incomingLanguage;
+    auto observeLanguage = [&](const QString &xml, IdentityLanguage &language, const char *direction) {
+        const auto doc = parseWire(xml);
+        const auto iq = doc.documentElement().firstChildElement();
+        const auto query = iq.firstChildElement(QStringLiteral("query"));
+        if (iq.localName() != QLatin1String("iq") || iq.attribute(QStringLiteral("type")) != QLatin1String("result")
+            || query.namespaceURI() != QLatin1String(DiscoNs) || query.attribute(QStringLiteral("node")) != node)
+            return;
+        const auto result = readIdentityLanguage(xml);
+        if (result.found) {
+            language = result;
+            qInfo().noquote() << "DISCO_LANGUAGE_WIRE" << direction << "xml:lang=" << result.standard
+                              << "lang=" << result.legacy;
+            qInfo().noquote() << xml;
+        }
+    };
+    QObject::connect(responder, &Client::xmlOutgoing, &scope, [&](const QString &xml) {
+        observeLanguage(xml, outgoingLanguage, "outgoing");
+    });
     QObject::connect(requester, &Client::xmlIncoming, &scope, [&](const QString &xml) {
         const auto doc = parseWire(xml);
         const auto iq = doc.documentElement().firstChildElement();
@@ -150,6 +222,7 @@ bool discoCaps(Client *requester, Client *responder)
         if (iq.localName() != QLatin1String("iq") || iq.attribute(QStringLiteral("type")) != QLatin1String("result")
             || query.namespaceURI() != QLatin1String(DiscoNs) || query.attribute(QStringLiteral("node")) != node)
             return;
+        observeLanguage(xml, incomingLanguage, "incoming");
         const auto element = query.firstChildElement(QStringLiteral("identity"));
         if (element.namespaceURI() == QLatin1String(DiscoNs)
             && element.attribute(QStringLiteral("name")) == identity.name
@@ -174,12 +247,27 @@ bool discoCaps(Client *requester, Client *responder)
     });
     task->go(true);
 
-    return check(waitFor([&]() { return completed; }), "Disco request timed out")
+    const bool finished = waitFor([&]() { return completed; });
+    const bool typedIdentity = item.identities().size() == 1 && item.identities().first() == identity;
+    const auto computedHash = success ? item.capsHash(*caps.hashAlgorithm()) : QString();
+    qInfo().noquote() << "DISCO_LANGUAGE_RESULT typedIdentity=" << typedIdentity
+                      << "expectedHash=" << caps.version() << "receivedHash=" << computedHash;
+
+    // Report protocol spelling independently of the functional round trip.
+    // A legacy spelling is a diagnostic, not a reason to change production
+    // code in this infrastructure PR; the maintainer will decide separately.
+    const bool standardWire = outgoingLanguage.standard == identity.lang
+        && incomingLanguage.standard == identity.lang
+        && outgoingLanguage.legacy.isEmpty() && incomingLanguage.legacy.isEmpty();
+    qInfo() << "DISCO_LANGUAGE_STANDARD_WIRE=" << standardWire;
+
+    return check(finished, "Disco request timed out")
         && check(success, "Disco request failed")
-        && check(wireIdentity, "Disco identity namespace or attributes changed")
-        && check(item.identities().size() == 1 && item.identities().first() == identity,
-                 "Disco identity changed")
-        && check(item.capsHash(*caps.hashAlgorithm()) == caps.version(), "Disco caps hash differs from advertised hash");
+        && check(wireIdentity && outgoingLanguage.found && incomingLanguage.found,
+                 "Disco identity namespace or attributes changed or capture missing")
+        && check(typedIdentity, "Disco identity changed")
+        && check(computedHash == caps.version(), "Disco caps hash differs from advertised hash")
+        && readControl;
 }
 
 struct Case {
