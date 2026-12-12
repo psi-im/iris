@@ -32,6 +32,10 @@ class Selection(unittest.TestCase):
     def test_jingle_source_does_not_run_expensive_variants(self):
         self.check(["src/xmpp/xmpp-im/jingle-ice.cpp"], jingle=True)
 
+    def test_baseline_tests_do_not_trigger_media_variants(self):
+        self.check(["tests/jingle/extdiscoaddress.cpp", "tests/jingle/coreprotocolerrors.cpp",
+                    "tests/jingle/ownresourcecaps.cpp", "tests/integration/stanza-prosody/client.cpp"])
+
     def test_jingle_test_change_runs_expensive_variants(self):
         self.check(["tests/jingle/sctplifecycle.cpp"], jingle=True, extended=True)
 
