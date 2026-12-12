@@ -42,8 +42,8 @@
 - [x] Replace obsolete qmake/Qt 4 instructions with PPA, native SDK and CMake installation/consumption guidance; verify package and target names against Debian and CMake metadata.
 - [x] Inventory implemented XEPs from compiled protocol sources, public APIs, existing protocol documentation and registered regression tests; record library/application boundaries and optional features in XEP-0453 DOAP.
 - [x] Check sorted unique XEP identifiers, status count, balanced XML elements and README cross-reference.
-- [ ] Verify published PPA series and architectures on Launchpad and smoke-test installation of the current binary packages.
-- [ ] Independently validate RDF/XML and review exact XEP revision conformance and introduction versions before publishing those optional DOAP properties; do not infer them from wire namespaces.
+- [ ] Verify published PPA series and architectures on Launchpad and smoke-test installation of the current binary packages (Launchpad access blocked during documentation review).
+- [x] Review XEP reference revisions and validate RDF/XML independently; omit unverified historical introduction versions (`xmpp:since`).
 
 ### Detailed XEP revision audit
 
@@ -57,5 +57,5 @@
 - [x] Every current DOAP XEP has a reference revision, status and implementation note; cross-check IDs against the audit document.
 - [x] Pass 7: cross-check inventory omissions; add XEP-0025 and 0086; record notable unsupported XEPs without speculative planned/wontfix statuses.
 - [x] Recheck all 105 reference revisions against XSF and compare exact DOAP/audit ID-version-status tuples.
-- [ ] Verify original final RDF/XML with a standards-compliant parser.
+- [x] Validate exact Git blob `907946949c56e80bd29240d6dff176f3e61540b8` with ElementTree and RDFLib 7.5.0: 644 triples, 105 unique XEP entries, valid statuses, versions and English notes.
 - [ ] Address identified implementation gaps in separate tested changes; prioritize ordinary retraction reason/tombstones and wire validation.
