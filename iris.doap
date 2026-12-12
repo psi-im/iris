@@ -53,7 +53,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0027.html"/>
         <xmpp:status>deprecated</xmpp:status>
-        <xmpp:note xml:lang="en">Legacy signed and encrypted stanza fields; OpenPGP cryptography is provided by the embedding application, not Iris.</xmpp:note>
+        <xmpp:version>1.4</xmpp:version>
+        <xmpp:note xml:lang="en">Legacy OpenPGP signed presence/message and encrypted-message wire fields. Actual OpenPGP operations are delegated to an application-supplied encryption method; no native Iris OpenPGP provider. Retained for interoperability.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -475,8 +476,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0300.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Hash element parsing, serialization, digest calculation and advertised hash algorithms (urn:xmpp:hashes:2).</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.0</xmpp:version>
+        <xmpp:note xml:lang="en">hash and hash-used XML codec, algorithm identifiers, disco advertisement, peer algorithm selection and digest helpers for arrays, files, devices and streams. Supports SHA-1, SHA-2, SHA-3 and BLAKE2b profiles used in XMPP.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -600,15 +602,17 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0380.html"/>
-        <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang="en">Explicit encryption protocol indication in message XML; no claim that every indicated protocol is implemented.</xmpp:note>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:version>0.4.0</xmpp:version>
+        <xmpp:note xml:lang="en">EME markers for OMEMO and legacy OpenPGP and incoming encryption metadata. Missing consistent generic marker/name handling: Task::encryptionProtocol() does not recognize OMEMO 1/2 and its optional-name fallback condition is inverted. Generic disco API permits advertising EME but Iris does not add it by default.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0384.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Native OMEMO 2 (urn:xmpp:omemo:2) and legacy wire profiles, PEP device/bundle handling, Double Ratchet, direct/group messages and archive/carbon integration; optional IRIS_ENABLE_OMEMO; application owns trust UI, storage and session selection. Exact revision conformance not asserted.</xmpp:note>
+        <xmpp:version>0.9.1</xmpp:version>
+        <xmpp:note xml:lang="en">OMEMO 2 (0.9.1 wire profile with signed device labels) and historical legacy 0.3.0 (eu.siacs.conversations.axolotl) for 1:1 chats and key transport. OMEMO 2 supports SCE and MUC encryption, PEP lifecycle, recovery, archive/carbon integration and trust/storage APIs. Missing typed opt-out signaling/notification and automatic signed prekey rotation. MUC member/admin/owner lists must be supplied by the host; Iris lacks the reusable affiliation query tasks (XEP-0045). No OMEMO 1 profile claimed.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -621,8 +625,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0391.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">JET security negotiation, cipher/connection wrapper and key transport registry.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.1.2</xmpp:version>
+        <xmpp:note xml:lang="en">Generic JET content security negotiation, provider registry, AES-GCM stream wrapper, authentication/failure propagation and file offer/request with known-length ranges using fresh secrets. Requires exact plaintext length; indefinite-length streams are not supported. Transport replacement cannot reuse an existing protected stream secret.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -636,8 +641,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0396.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">JET OMEMO key transport, requiring optional OMEMO support.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.2.0</xmpp:version>
+        <xmpp:note xml:lang="en">Published legacy OMEMO key-transport mapping with AES-128-GCM and discovery, when the legacy profile and provider are available. Also implements an experimental Iris OMEMO 2 SCE/AES-256-GCM mapping; the latter is not standardized by XEP-0396 0.2.0.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -650,9 +656,18 @@
     </implements>
     <implements>
       <xmpp:SupportedXep>
-        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0420.html"/>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0414.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">SCE envelope processing for supported encryption methods; not a claim of complete coverage of all stanza extensions or security profiles.</xmpp:note>
+        <xmpp:version>0.4.0</xmpp:version>
+        <xmpp:note xml:lang="en">All mandatory SHA-256, SHA3-256 and BLAKE2b-512 algorithms and all recommended optional modern algorithms are available via Hash. Legacy SHA-1 remains for compatibility; generic fastestHash prioritizes speed and can select SHA-1 before modern SHA-2/SHA-3 algorithms. No distinct security-preferred hash selector.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0420.html"/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.5.0</xmpp:version>
+        <xmpp:note xml:lang="en">Generic SCE 1 envelope prepare/restore for message, IQ and presence; all four affixes, configurable minimum padding, XEP-0082 time syntax and acceptance of longer incoming padding. Server-visible elements retained outside and sensitive plaintext discarded during restore. Actual encryption and affix policy selected by the encryption method.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
