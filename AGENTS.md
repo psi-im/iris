@@ -16,7 +16,7 @@ These rules apply to automated/AI-assisted changes in this repository.
 
 ## Test selection
 
-- Ordinary PR/master CI must run the standard local protocol regressions and generic Prosody stanza cases. Reuse the normal Iris build; do not add a separate library build for every small test.
+- Ordinary PR/master CI must run the standard local protocol regressions and generic Prosody stanza cases. Reuse the normal Iris build for both local and live Prosody tests; do not add separate library builds for these suites. Keep independent manual entry points.
 - Select extra Jingle, JinglePub and OMEMO suites by affected source/test paths, not branch names. Update and test `admin/select-ci-tests.py` when adding or moving subsystem dependencies or specialized tests.
 - Expensive Jingle sanitizer/Arch variants and FT memory profiling are opt-in, except changes to their own tests/build inputs. Manual dispatch runs the entire selected workflow. Release promotion explicitly runs its required comprehensive suites on the exact master SHA.
 
