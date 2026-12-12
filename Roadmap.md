@@ -63,5 +63,5 @@
 ## Stable 1.6: generic live stanza regressions
 
 - [x] Share the existing live Prosody endpoint with an independent generic stanza test executable and run both in the same CI build/server.
-- [x] Add message extension and localized body round-trip; add a real disco#info/caps round-trip for standard xml:lang; preserve legacy lang input compatibility.
+- [x] Add message extension and localized body round-trip; add a real disco#info/caps round-trip. Leave disco identity language handling unchanged at maintainer request.
 - [ ] Confirm live Prosody CI and Qt baseline builds before merge. Add focused cases to this suite for subsequent namespace/interoperability fixes without creating new server jobs.
