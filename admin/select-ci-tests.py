@@ -42,7 +42,8 @@ JINGLEPUB = (
     "src/xmpp/xmpp-im/jingle-pub*", "src/xmpp/xmpp-im/jingle.cpp",
     "src/xmpp/xmpp-im/jingle.h", "src/xmpp/xmpp-im/jingle-session*",
     "tests/integration/jinglepub-prosody/*", "tests/integration/prosody-common/*",
-    ".github/workflows/jinglepub-prosody.yml",
+    ".github/workflows/jinglepub-prosody.yml", ".github/workflows/ci.yml",
+    "tests/integration/prosody-common/run.sh",
 )
 OMEMO = (
     "src/xmpp/xmpp-im/xmpp_omemo*", "src/xmpp/xmpp-im/xmpp_encryption*",
@@ -52,6 +53,7 @@ OMEMO = (
     "src/xmpp/xmpp-im/xmpp_forwarding*", "src/xmpp/xmpp-im/xmpp_rtt*",
     "src/xmpp/xmpp-im/*muc*", "src/xmpp/xmpp-im/xmpp_file-sharing*",
     "tests/integration/omemo-prosody/*", "tests/jingle/*omemo*",
+    "tests/integration/prosody-common/run.sh",
     "tests/muc/omemo.cpp", "tests/mam/omemo.cpp",
     "tests/message/rttomemo.cpp", "tests/message/encryptionstream.cpp",
     "tests/jingle/CMakeLists.txt", "tests/muc/CMakeLists.txt",
@@ -115,7 +117,8 @@ def main():
     print("Selected CI suites:", selected)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
         handle.write("run=" + str(selected[args.suite]).lower() + "\n")
-        handle.write("extended=" + str(selected["extended"]).lower() + "\n")
+        for name in ("extended", "jinglepub", "omemo"):
+            handle.write(name + "=" + str(selected[name]).lower() + "\n")
 
 
 if __name__ == "__main__":
