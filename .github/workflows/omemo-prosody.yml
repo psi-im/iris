@@ -3,23 +3,7 @@ name: OMEMO Prosody integration
 on:
   push:
     branches: [master, ai/omemo-prosody-integration]
-    paths:
-      - 'src/xmpp/**'
-      - 'tests/integration/omemo-prosody/**'
-      - '.github/workflows/omemo-prosody.yml'
-      - '.github/actions/load-dependencies/**'
-      - 'cmake/**'
-      - 'CMakeLists.txt'
-      - 'dependencies.lock.json'
   pull_request:
-    paths:
-      - 'src/xmpp/**'
-      - 'tests/integration/omemo-prosody/**'
-      - '.github/workflows/omemo-prosody.yml'
-      - '.github/actions/load-dependencies/**'
-      - 'cmake/**'
-      - 'CMakeLists.txt'
-      - 'dependencies.lock.json'
   workflow_dispatch:
 
 permissions:
@@ -30,7 +14,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  select-tests:
+    uses: ./.github/workflows/jingle-filter.yml
+    with:
+      suite: omemo
   live-omemo:
+    needs: select-tests
+    if: needs.select-tests.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
