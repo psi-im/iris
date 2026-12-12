@@ -6,10 +6,11 @@ round-trips, IQ routing). Use local unit tests for pure codecs, hash vectors
 and input validation. Encryption and Jingle media lifecycle retain their
 specialized fixtures.
 
-The existing `jinglepub-prosody.yml` workflow builds both executables against
-one Iris library and runs them against the same disposable loopback Prosody.
-The generic suite uses its own two test accounts. The existing JinglePub
-cases and their CI job remain in place.
+Ordinary Linux Qt6 CI builds these clients against its existing Release Iris
+library and runs the generic stanza suite on every PR/master CI. JinglePub
+shares the server but is selected only for relevant changes or manual
+dispatch. The separate `jinglepub-prosody.yml` workflow remains available
+for standalone manual runs; it is not triggered by ordinary CI.
 
 Add a named function to the `cases` array in `client.cpp`. Each receives
 two authenticated Clients. Use public Iris APIs, unique test stanza IDs,

@@ -64,7 +64,17 @@
 
 - [x] Share the existing live Prosody endpoint with an independent generic stanza test executable and run both in the same CI build/server.
 - [x] Add message extension and localized body round-trip; add a real disco#info/caps round-trip. Leave disco identity language handling unchanged at maintainer request.
-- [ ] Confirm live Prosody CI and Qt baseline builds before merge. Add focused cases to this suite for subsequent namespace/interoperability fixes without creating new server jobs.
+- [x] Confirm live Prosody CI and Qt baseline builds before merge (#226).
+- [ ] Add focused cases to this suite for subsequent namespace/interoperability fixes without creating new server jobs.
+
+## Stable 1.6: baseline and targeted CI
+
+- [x] Run small message, MAM, MUC, core, caps and extdisco regressions in the main Linux build and generic stanza tests in the same Qt6 Release build.
+- [x] Select additional Jingle/JinglePub/OMEMO suites by changed files; preserve independent manual runs. Restrict costly sanitizer/Arch/memory jobs to explicit dispatch and their test/build changes.
+- [x] Keep release promotion comprehensive, including both live OMEMO wire profiles, JinglePub, and fresh baseline builds without duplicate Prosody library builds.
+- [ ] Confirm the full CI run for this revision and the selector's offline regression tests.
+
+- [x] Build all selected Prosody clients against the existing Qt6 library; use a fresh isolated server per OMEMO profile, sharing the runner with standalone manual workflows.
 
 ## RC: HTML serialization stability
 
