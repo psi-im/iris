@@ -125,7 +125,6 @@ jobs:
 
           grep -F 'LIVE_FT_MEMORY_RESULT=success' "$log"
           grep -F 'FT_MEMORY_RESULT iterations=100' "$log"
-          test "$(grep -c '^FT_MEMORY iteration=' "$log")" -eq 101
           cmp "$input" "$output"
 
           python3 - "$log" <<'PY'
@@ -133,12 +132,16 @@ jobs:
           import sys
 
           samples = []
-          pattern = re.compile(r"FT_MEMORY iteration=(\d+).*heap_bytes=(-?\d+)")
+          # ICE diagnostics can share a line with the Qt memory sample.
+          pattern = re.compile(r"FT_MEMORY iteration=(\d+) rss_kb=-?\d+ private_kb=-?\d+ heap_bytes=(-?\d+)")
           with open(sys.argv[1], encoding="utf-8") as handle:
               for line in handle:
                   match = pattern.search(line)
                   if match:
                       samples.append((int(match.group(1)), int(match.group(2))))
+
+          if [x for x, _ in samples] != list(range(101)):
+              raise SystemExit(f"expected exactly one sample per iteration 0..100, got {[x for x, _ in samples]}")
 
           tail = [(x, y) for x, y in samples if 50 <= x <= 100 and y >= 0]
           if len(tail) != 51:

@@ -75,3 +75,9 @@
 - [ ] Confirm the full CI run for this revision and the selector's offline regression tests.
 
 - [x] Build all selected Prosody clients against the existing Qt6 library; use a fresh isolated server per OMEMO profile, sharing the runner with standalone manual workflows.
+
+## RC: HTML serialization stability
+
+- [x] Handle absent HTML and XML elements without serialization work.
+- [x] Cover plain message and nonempty HTML serialization in the message styling test.
+- [ ] Verify corrected regression on Qt 5 and Qt 6 CI, including Windows.
