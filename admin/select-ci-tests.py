@@ -61,6 +61,12 @@ OMEMO = (
 EXTENDED_JINGLE = (
     "tests/jingle/*", ".github/workflows/jingle.yml",
 )
+# These historical tests live under tests/jingle but are baseline protocol
+# regressions, not media/sanitizer/Arch fixtures.
+BASELINE_JINGLE_TESTS = (
+    "tests/jingle/coreprotocolerrors.cpp", "tests/jingle/ownresourcecaps.cpp",
+    "tests/jingle/extdiscoaddress.cpp",
+)
 
 
 def matches(paths, patterns):
@@ -69,11 +75,12 @@ def matches(paths, patterns):
 
 def select(paths, *, manual=False):
     paths = tuple(paths)
+    jingle_paths = tuple(path for path in paths if path not in BASELINE_JINGLE_TESTS)
     return {
-        "jingle": manual or matches(paths, COMMON + CORE + JINGLE),
+        "jingle": manual or matches(jingle_paths, COMMON + CORE + JINGLE),
         "jinglepub": manual or matches(paths, COMMON + CORE + PUBSUB + JINGLEPUB),
         "omemo": manual or matches(paths, COMMON + CORE + PUBSUB + OMEMO),
-        "extended": manual or matches(paths, COMMON + EXTENDED_JINGLE),
+        "extended": manual or matches(jingle_paths, COMMON + EXTENDED_JINGLE),
     }
 
 
