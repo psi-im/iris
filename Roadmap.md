@@ -59,3 +59,9 @@
 - [x] Recheck all 105 reference revisions against XSF and compare exact DOAP/audit ID-version-status tuples.
 - [x] Validate exact Git blob `907946949c56e80bd29240d6dff176f3e61540b8` with ElementTree and RDFLib 7.5.0: 644 triples, 105 unique XEP entries, valid statuses, versions and English notes.
 - [ ] Address identified implementation gaps in separate tested changes; prioritize ordinary retraction reason/tombstones and wire validation.
+
+## Stable 1.6: generic live stanza regressions
+
+- [x] Share the existing live Prosody endpoint with an independent generic stanza test executable and run both in the same CI build/server.
+- [x] Add message extension and localized body round-trip; add a real disco#info/caps round-trip for standard xml:lang; preserve legacy lang input compatibility.
+- [ ] Confirm live Prosody CI and Qt baseline builds before merge. Add focused cases to this suite for subsequent namespace/interoperability fixes without creating new server jobs.
