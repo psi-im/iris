@@ -4,6 +4,7 @@
 #include <iris/xmpp_discoitem.h>
 #include <iris/xmpp_message.h>
 #include <iris/xmpp_tasks.h>
+#include <iris/xmpp_caps.h>
 
 #include <QtCrypto>
 #include <QCoreApplication>
@@ -258,6 +259,28 @@ bool discoCaps(Client *requester, Client *responder)
         && incomingLanguage.standard == identity.lang
         && outgoingLanguage.legacy.isEmpty() && incomingLanguage.legacy.isEmpty();
     qInfo() << "DISCO_LANGUAGE_STANDARD_WIRE=" << standardWire;
+
+    if (!finished || !success || computedHash != caps.version())
+        return false;
+    // Seed the verified cache, then request a different (nonexistent) node.
+    // The request must reach the peer rather than return the cached identity.
+    requester->capsManager()->setEnabled(true);
+    requester->capsManager()->observeCaps(responder->jid(), caps);
+    requester->capsManager()->updateDisco(responder->jid(), item);
+    if (!check(!requester->capsManager()->disco(responder->jid()).features().isEmpty(), "Caps cache not seeded"))
+        return false;
+    bool missingCompleted = false;
+    bool missingSuccess = false;
+    auto *missing = new JT_DiscoInfo(requester->rootTask());
+    missing->get(responder->jid(), QStringLiteral("urn:iris:test:missing-node"));
+    QObject::connect(missing, &Task::finished, &scope, [&]() {
+        missingSuccess = missing->success();
+        missingCompleted = true;
+    });
+    missing->go(true);
+    if (!check(waitFor([&]() { return missingCompleted; }) && !missingSuccess,
+               "Explicit unknown disco node was served from another node cache"))
+        return false;
 
     return check(finished, "Disco request timed out")
         && check(success, "Disco request failed")

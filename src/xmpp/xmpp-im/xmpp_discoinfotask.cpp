@@ -81,9 +81,11 @@ const DiscoItem &DiscoInfoTask::item() const { return d->item; }
 
 void DiscoInfoTask::onGo()
 {
-    if (d->allowCache && d->node.isEmpty() && client()->capsManager()->isEnabled()) {
-        d->item = client()->capsManager()->disco(d->jid);
-        if (!d->item.features().isEmpty() || d->item.identities().count()) {
+    if (d->allowCache && client()->capsManager()->isEnabled()) {
+        const auto cached = client()->capsManager()->disco(d->jid);
+        if ((d->node.isEmpty() || cached.node() == d->node)
+            && (!cached.features().isEmpty() || cached.identities().count())) {
+            d->item = cached;
             QTimer::singleShot(0, this, SLOT(cachedReady())); // to be consistent with network requests
             return;
         }

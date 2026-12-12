@@ -121,9 +121,9 @@ All form and field types, field validation, options and media fields are support
 
 ### [XEP-0030](https://xmpp.org/extensions/xep-0030.html) — 2.5.0 — partial
 
-Disco info/items requests, item publication, identities, features, extended forms and capability-node info responses. No reusable responder for disco#items (including an empty result).
+Disco info/items requests, item publication, identities, features, extended forms and capability-node info responses. Explicit node requests cannot reuse a different cached node. No reusable responder for disco#items (including an empty result).
 
-**Evidence / follow-up:** xmpp_discoinfotask.cpp, xmpp_tasks.cpp JT_DiscoItems/JT_DiscoPublish/JT_ServInfo, xmpp_discoitem.cpp, client.cpp. JT_ServInfo replies to disco#info only. Generic DiscoInfoTask caching also ignores explicitly requested node when a cached bare entity result exists; review cache scoping. The application owns the contents of its advertised nodes.
+**Evidence / follow-up:** xmpp_discoinfotask.cpp, xmpp_tasks.cpp and client.cpp; live Prosody disco-caps case checks a missing node with a populated cache. The application owns the contents of its advertised nodes.
 
 ### [XEP-0049](https://xmpp.org/extensions/xep-0049.html) — 1.2 — partial
 
@@ -169,9 +169,9 @@ Software version queries and replies with application-provided name, version and
 
 ### [XEP-0115](https://xmpp.org/extensions/xep-0115.html) — 1.6.0 — partial
 
-Capabilities advertisement, discovery, verification and shared cache implemented. Verification does not fully reject invalid duplicate identities/features or malformed FORM_TYPE; identity language is read/written as lang rather than xml:lang.
+Capabilities advertisement, discovery, verification and shared cache implemented. Duplicate wire features, duplicate identities and conflicting FORM_TYPE values are rejected; outgoing identity language uses xml:lang with legacy read compatibility.
 
-**Evidence / follow-up:** xmpp_discoitem.cpp capsHash sorts identities/features/forms, checks duplicate form names and field variables; duplicate identities/features are not explicitly rejected, and XData parsing loses malformed FORM_TYPE cardinality. fromDiscoInfoResult/toDiscoInfoResult use lang rather than xml:lang. xmpp_caps.cpp verifies before registration; client.cpp and xmpp_tasks.cpp implement advertisement and caps-node replies. Observation and deferred discovery are application-controlled and do not make support partial. Fix canonicalization/validation and add official verification-vector tests.
+**Evidence / follow-up:** xmpp_discoitem.cpp and xmpp_caps.cpp; tests/jingle/ownresourcecaps.cpp includes official simple and extended vectors, invalid forms and duplicate cases. Live stanza-prosody checks language and node handling. Review remaining collation/form edge cases before claiming full verification coverage.
 
 ### [XEP-0128](https://xmpp.org/extensions/xep-0128.html) — 1.0.1 — complete
 
@@ -187,9 +187,9 @@ Legacy zlib stream-compression negotiation and codec retained; XEP is obsolete a
 
 ### [XEP-0198](https://xmpp.org/extensions/xep-0198.html) — 1.6.3 — partial
 
-SM v3 enable/ack/resume, queue, replay and resumption location implemented. Incomplete failure recovery: failed resume ignores optional h acknowledgement; enable failure does not explicitly continue without SM. Excessive acknowledgement count is not rejected; SASL2/BIND2 inline SM absent.
+SM v3 enable/ack/resume, queue, replay and resumption location implemented. Acknowledgements are range-checked modulo 2^32 before queue mutation; rejected enable continues without SM and failed resume accounts for optional h. SASL2/BIND2 inline SM and resumption lifetime policy remain outside the current implementation.
 
-**Evidence / follow-up:** xmpp-core/sm.cpp processAcknowledgement drains queue until matching h or empty; no protocol error for excess count. protocol.cpp HandleSM handles enabled/resumed/failed, but failed with resumption only clears ID and emits ESMResumeFailed; failed enable lacks explicit fallback. No max lifetime handling found in enabled branch; review resumption expiry policy. Sections 5–9 of XEP-0198. Inline SM depends on SASL2/BIND2; distinguish it from standalone SM in future work. Add lifecycle/ack-boundary tests before production changes.
+**Evidence / follow-up:** xmpp-core/sm.cpp, protocol.cpp and stream.cpp; deterministic queue and protocol negotiation tests in tests/jingle/coreprotocolerrors.cpp. Preserve host reconnect policy; live resume and resumption lifetime still need validation. Inline SM depends on SASL2/BIND2.
 
 ### [XEP-0199](https://xmpp.org/extensions/xep-0199.html) — 2.0.1 — partial
 
@@ -376,9 +376,9 @@ hash and hash-used XML codec, algorithm identifiers, disco advertisement, peer a
 
 ### [XEP-0380](https://xmpp.org/extensions/xep-0380.html) — 0.4.0 — partial
 
-EME markers for OMEMO and legacy OpenPGP and incoming encryption metadata. Missing consistent generic marker/name handling: Task::encryptionProtocol() does not recognize OMEMO 1/2 and its optional-name fallback condition is inverted. Generic disco API permits advertising EME but Iris does not add it by default.
+EME markers for OMEMO and legacy OpenPGP and incoming encryption metadata. Generic Task helper recognizes OMEMO 1/2 and preserves optional nonempty names for unknown methods. No common outbound codec or default EME feature advertisement.
 
-**Evidence / follow-up:** XEP-0380 sections 3–4 and XML schema; xmpp_task.cpp Task::encryptionProtocol, xmpp_forwarding.cpp, types.cpp, xmpp_omemo.cpp and mucmanager.cpp. The generic Task helper returns the optional name only when it is empty, and maps only the historical OMEMO namespace. Message::setEncryptionProtocol is incoming metadata rather than a general outbound XML codec. Known OMEMO and OpenPGP paths construct EME; application extensions can use raw XML. A shared value type/helper for namespace, optional name, known display label and advertisement could remove duplicate parsing and avoid conflating a wire identifier with a localized label. Showing decrypt failures is application responsibility.
+**Evidence / follow-up:** xmpp_task.cpp, xmpp_forwarding.cpp, types.cpp, xmpp_omemo.cpp and mucmanager.cpp. tests/message/bobeme.cpp checks method labels. No cryptographic behavior changed.
 
 ### [XEP-0384](https://xmpp.org/extensions/xep-0384.html) — 0.9.1 — partial
 
@@ -453,9 +453,9 @@ Standard ice-udp:1 wire codec and shared ICE agent for UDP candidates, STUN/TURN
 
 ### [XEP-0215](https://xmpp.org/extensions/xep-0215.html) — 1.0.0 — partial
 
-Extdisco v2 service and credential queries, type filtering, service cache and push parsing. Missing push IQ acknowledgement and reliable service-origin scoping; credential results without optional port are rejected; expiry parser does not preserve full timezone/precision.
+Extdisco v2 service and credential queries, type filtering, service cache and push parsing. Trusted server pushes are independently processed and acknowledged, credential replies may omit port and expiry keeps timezone/precision.
 
-**Evidence / follow-up:** xmpp_externalservicediscovery.cpp JT_ExternalServiceDiscovery, JT_PushExternalService, ExternalService::parse, manager services(). Push task emits received and returns true without sending IQ-result, does not check sender and accumulates services_ between pushes. Section 3.2 requires acknowledging the IQ. Section 3.3 allows credentials service identification without port; parse checks portReq.isEmpty before its credentials-specific branch. expiresOpt.left(19) discards offset and fractional information; review date/time handling against XEP-0082. These are library protocol issues, not STUN/TURN deployment problems. Service origin and expiry regressions should be tested.
+**Evidence / follow-up:** xmpp_externalservicediscovery.cpp and tests/jingle/extdiscoaddress.cpp, #228. Existing normal service port and cache policy preserved; live STUN/TURN discovery still needs external validation.
 
 ### [XEP-0234](https://xmpp.org/extensions/xep-0234.html) — 0.19.1 — complete
 
@@ -513,9 +513,9 @@ Source-specific SSRC attributes, source parameters and SSRC grouping XML models;
 
 ### [XEP-0343](https://xmpp.org/extensions/xep-0343.html) — 0.3.1 — partial
 
-DTLS/SCTP mapping and in-band WebRTC DataChannel association, reliable ordered channel creation and channel lifecycle. Explicit channel signaling is incomplete: sctpmap streams absent, channel serializer uses the SCTP mapping namespace rather than WebRTC DataChannel namespace, and transport feature selection does not configure requested channel reliability.
+DTLS/SCTP mapping and in-band WebRTC DataChannel association, reliable ordered channel creation and lifecycle. Explicit channel serialization now uses the same namespace as parsing; sctpmap streams and requested reliability configuration remain incomplete.
 
-**Evidence / follow-up:** jingle-sctp.cpp MapElement::toXml/parse only stores protocol/number; ChannelElement::toXml uses ns() (dtls-sctp:1) whereas parse expects webrtcDcNs(); id required unconditionally and optional reliability limits serialized without presence distinction. jingle-ice.cpp addDataChannel ignores channelFeatures and constructs newDeferredChannel(label), reliable/ordered. Association::newChannel exposes reliability and ordering, so lower-level support exists. XEP-0343 sections 4.2–4.4. Optional explicit signaling need not be used for baseline in-band negotiation, but incomplete channel option handling and namespace mismatch are real gaps in advertised functionality. IRIS_ENABLE_JINGLE_SCTP/usrsctp required.
+**Evidence / follow-up:** jingle-sctp.cpp MapElement and ChannelElement; tests/jingle/sctplifecycle.cpp adds namespace/field roundtrip. jingle-ice.cpp addDataChannel still uses reliable ordered deferred channels; optional explicit negotiated/unreliable behavior is separate.
 
 ### [XEP-0353](https://xmpp.org/extensions/xep-0353.html) — 0.8.0 — partial
 
@@ -645,9 +645,9 @@ Blocking list query, block/unblock selected JIDs, unblock all, server-origin pus
 
 ### [XEP-0231](https://xmpp.org/extensions/xep-0231.html) — 1.1 — partial
 
-BoB XML, CID/hash model, payload and max-age, IQ retrieval/serving, configurable cache and file-backed publication. Missing digest verification on received data before caching; SHA-1 CID output uses sha-1 instead of required historical sha1 label, and unknown CID forms are unsupported.
+BoB XML, CID/hash model, payload and max-age, IQ retrieval/serving, configurable cache and file-backed publication. Known-hash content is verified before use/caching; SHA-1 CIDs use historical sha1 with legacy sha-1 accepted. Unknown CID forms remain unsupported.
 
-**Evidence / follow-up:** xmpp_bitsofbinary.cpp BoBData::cid/fromXml, cidToHash, BoBManager::append; xmpp_tasks.cpp JT_BitsOfBinary::take accepts matching CID text and caches decoded data without checking its digest, and returns success even without matching payload. XEP-0231 section 2.6 requires sha1 spelling; Hash::stringType returns sha-1 (input alias exists). Section 2.4 describes sender-based cache for unrecognized CID/hash algorithms; current cache is Hash-keyed. Expiry policy belongs to supplied cache. Add round-trip/invalid-response and content verification tests separately.
+**Evidence / follow-up:** xmpp_bitsofbinary.cpp and xmpp_tasks.cpp reject invalid payloads and mismatched IQ results; tests/message/bobeme.cpp covers digest and alias compatibility. Unknown-algorithm sender-scoped cache is not implemented; expiry policy belongs to supplied cache.
 
 ### [XEP-0264](https://xmpp.org/extensions/xep-0264.html) — 0.4.2 — complete
 

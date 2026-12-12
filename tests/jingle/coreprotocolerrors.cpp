@@ -171,6 +171,43 @@ static void testSMAcknowledgements()
     check(sm.processAcknowledgement(1) && sm.takeAckedCount() == 1, "Final acknowledgement lost");
 }
 
+static void testSMNegotiation()
+{
+    const auto features = QByteArrayLiteral("<stream:features><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'/>"
+                                            "<sm xmlns='urn:xmpp:sm:3'/></stream:features>");
+    {
+        CoreProtocol protocol;
+        protocol.setSASLAuthed();
+        protocol.sm.state().setEnabled(true);
+        beginClient(protocol, features);
+        check(protocol.processStep() && protocol.event == XmlProtocol::ESend, "Binding not sent");
+        protocol.addIncomingData("<iq type='result' id='bind_1'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'>"
+                                 "<jid>alice@example.test/desktop</jid></bind></iq>");
+        check(protocol.processStep() && protocol.event == XmlProtocol::ESend, "SM enable not sent");
+        protocol.addIncomingData("<failed xmlns='urn:xmpp:sm:3'><feature-not-implemented "
+                                 "xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></failed>");
+        check(protocol.processStep() && protocol.event == BasicProtocol::EReady && !protocol.sm.isActive(),
+              "SM enable failure did not complete login without SM");
+    }
+    {
+        CoreProtocol protocol;
+        QDomDocument doc;
+        protocol.setSASLAuthed();
+        protocol.sm.state().setEnabled(true);
+        protocol.sm.state().resumption_id = QStringLiteral("previous");
+        protocol.sm.addUnacknowledgedStanza(doc.createElement(QStringLiteral("message")));
+        protocol.sm.addUnacknowledgedStanza(doc.createElement(QStringLiteral("presence")));
+        beginClient(protocol, features);
+        check(protocol.processStep() && protocol.event == XmlProtocol::ESend, "SM resume not sent");
+        protocol.addIncomingData("<failed xmlns='urn:xmpp:sm:3' h='1'><item-not-found "
+                                 "xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></failed>");
+        check(protocol.processStep() && protocol.event == XmlProtocol::ESMResumeFailed, "SM resume failure lost");
+        check(!protocol.sm.state().isResumption() && protocol.sm.takeAckedCount() == 1
+                  && protocol.sm.state().send_queue.size() == 1,
+              "Failed resume lost valid acknowledgement or unacknowledged tail");
+    }
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -178,5 +215,6 @@ int main(int argc, char **argv)
     testBinding();
     testStream();
     testSMAcknowledgements();
+    testSMNegotiation();
     return 0;
 }

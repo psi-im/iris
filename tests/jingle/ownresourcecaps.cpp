@@ -39,6 +39,17 @@ static void checkCapsVectors()
           "Official XEP-0115 simple vector changed");
     check(parse(identity + identity + features).capsHash(algo).isEmpty(), "Duplicate identity accepted");
     check(parse(identity + features + features).capsHash(algo).isEmpty(), "Duplicate feature accepted");
+    const auto complexIdentities = QStringLiteral("<identity xml:lang='en' category='client' name='Psi 0.11' type='pc'/>"
+                                                  "<identity xml:lang='el' category='client' name='Ψ 0.11' type='pc'/>");
+    const auto complexForm = QStringLiteral("<x xmlns='jabber:x:data' type='result'>"
+                                           "<field var='FORM_TYPE' type='hidden'><value>urn:xmpp:dataforms:softwareinfo</value></field>"
+                                           "<field var='ip_version' type='text-multi'><value>ipv4</value><value>ipv6</value></field>"
+                                           "<field var='os'><value>Mac</value></field>"
+                                           "<field var='os_version'><value>10.5.1</value></field>"
+                                           "<field var='software'><value>Psi</value></field>"
+                                           "<field var='software_version'><value>0.11</value></field></x>");
+    check(parse(complexIdentities + features + complexForm).capsHash(algo) == QStringLiteral("q07IKJEyjvHSyhy//CH0CxmKi8w="),
+          "Official XEP-0115 extended vector changed");
     const auto malformed = QStringLiteral("<x xmlns='jabber:x:data' type='result'>"
                                          "<field var='FORM_TYPE' type='hidden'><value>a</value><value>b</value></field></x>");
     check(parse(identity + features + malformed).capsHash(algo).isEmpty(), "Conflicting FORM_TYPE accepted");

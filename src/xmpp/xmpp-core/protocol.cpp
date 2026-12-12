@@ -1155,6 +1155,13 @@ bool CoreProtocol::normalStep(const QDomElement &e)
                 return loginComplete();
         }
 
+        // A previous session cannot be resumed on a stream without SM.
+        if (sm.state().isResumption() && !features.sm_supported) {
+            sm.state().resumption_id.clear();
+            event = ESMResumeFailed;
+            return true;
+        }
+
         // deal with bind
         if (!features.bind_supported) {
             // bind MUST be supported
