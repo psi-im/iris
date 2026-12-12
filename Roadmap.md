@@ -49,6 +49,7 @@
 
 - [x] Define completeness at the Iris library boundary rather than the client UI boundary.
 - [x] Pass 1: 16 XEPs with verified document revisions, code evidence and explicit limitations in `docs/xep-audit.md`; add XEP-0431 to DOAP.
-- [ ] Audit remaining 80 preliminary entries in protocol-family batches; no guessed XEP revisions.
+- [x] Pass 2: 19 additional revision audits; correct Entity Time mapping, add XEP-0068, record concrete form/disco/SM gaps.
+- [ ] Audit remaining 62 preliminary entries in protocol-family batches; no guessed XEP revisions.
 - [ ] Recheck omitted protocol mappings and verify final RDF/XML with a standards-compliant parser.
 - [ ] Address identified implementation gaps in separate tested changes; prioritize ordinary retraction reason/tombstones and wire validation.
