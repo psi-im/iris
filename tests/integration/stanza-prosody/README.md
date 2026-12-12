@@ -33,5 +33,5 @@ two disposable registered accounts:
 ```
 
 Initial cases: localized message bodies, origin ID, receipts, chat state and
-processing hints; disco identity `xml:lang` and advertised caps hash. CI
+processing hints; disco identity namespace and advertised caps hash. CI
 reports each case name and fails on a timeout or a failed assertion.
