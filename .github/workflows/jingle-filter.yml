@@ -14,6 +14,12 @@ on:
       extended:
         description: Run expensive Jingle variants
         value: ${{ jobs.select-tests.outputs.extended }}
+      jinglepub:
+        description: Run live JinglePub tests
+        value: ${{ jobs.select-tests.outputs.jinglepub }}
+      omemo:
+        description: Run OMEMO tests
+        value: ${{ jobs.select-tests.outputs.omemo }}
 
 permissions:
   contents: read
@@ -24,6 +30,8 @@ jobs:
     outputs:
       run: ${{ steps.select.outputs.run }}
       extended: ${{ steps.select.outputs.extended }}
+      jinglepub: ${{ steps.select.outputs.jinglepub }}
+      omemo: ${{ steps.select.outputs.omemo }}
     steps:
       - uses: actions/checkout@v4
         with:
