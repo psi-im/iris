@@ -687,9 +687,47 @@ SIMS:1 media-sharing reference, Jingle file metadata and source URI list; Messag
 - XEP-0453 section 4.2 confirms the RDF vocabulary (SupportedXep, xep/status/version/since/note); legal status tokens include complete, partial, planned, deprecated, removed and wontfix. Do not invent unsupported status.
 - No implementation claim is inferred from namespace recognition or generic XML APIs alone. Generic operations count as implementation only when the necessary reusable workflow is actually possible.
 
-## Final inventory and validation follow-up
+## Pass 7 — final inventory cross-check
 
-- Check for omitted protocol implementations, including helpers in shared sources; check for duplicate or incorrect XEP mappings.
+### [XEP-0025](https://xmpp.org/extensions/xep-0025.html) — 1.2 — deprecated
+
+Historical HTTP polling transport, POST framing, session cookie, key sequence, error handling and AdvancedConnector proxy integration. Superseded by BOSH; no modern BOSH support implied.
+
+**Evidence / follow-up:** src/irisnet/noncore/cutestuff/httppoll.cpp/.h HttpPoll and HttpProxyPost; src/xmpp/xmpp-core/connector.cpp AdvancedConnector::Proxy::setHttpPoll and transport selection. XEP-0025 1.2 is obsolete. Retain only for historical compatibility; no current server interoperation or security certification.
+
+### [XEP-0086](https://xmpp.org/extensions/xep-0086.html) — 1.0 — deprecated
+
+Legacy numeric stanza-error mapping to XMPP error type/condition and serialization of compatible numeric code alongside modern error fields.
+
+**Evidence / follow-up:** src/xmpp/xmpp-core/xmpp_stanza.cpp Stanza::Error, Private::errorCodeToTypeCond, originalCode and toXml; xmpp_xmlcommon.cpp. Explicitly implements XEP-0086. Modern RFC 6120 errors remain the primary representation.
+
+### Not implemented / not claimed
+
+The following are noteworthy uncovered protocol families, not an exhaustive list of every XEP unrelated to Iris. No planned or wontfix status is assigned without a maintainer decision.
+
+| Specification | Current inventory finding |
+| --- | --- |
+| XEP-0012 Last Activity | No `jabber:iq:last` task found. |
+| XEP-0050 Ad-Hoc Commands | Feature recognition exists in `xmpp_features.cpp`; no reusable command execution/session task found. |
+| XEP-0084 User Avatar | No typed avatar PEP metadata/data protocol support found; generic PubSub and XEP-0153 are separate capabilities. |
+| XEP-0106 JID Escaping | No dedicated escape/unescape helper found in the JID implementation. |
+| XEP-0114 Jabber Component Protocol | No component handshake/stream profile found. |
+| XEP-0124 / XEP-0206 BOSH | Historical HTTP Polling (XEP-0025) is not BOSH; no BOSH stream profile claimed. |
+| XEP-0156 Alternative Connection Methods | No host-meta discovery implementation found. |
+| XEP-0319 Last User Interaction in Presence | No typed idle:1 presence helper found. Entity Time is XEP-0202. |
+| XEP-0352 Client State Indication | No csi:0 stream-state negotiation found. |
+| XEP-0373 / XEP-0374 OpenPGP for XMPP | Legacy OpenPGP wire fields and the encryption-method registry do not establish modern OpenPGP support. |
+| XEP-0386 / XEP-0388 Bind 2 / SASL2 | No bind2/SASL2 negotiation claimed. |
+| XEP-0441 MAM Preferences | No typed preferences task in archive API. |
+
+These are source-search/API findings, not decisions to implement or reject the extensions. Applications can implement additional extensions through generic tasks, stanza subscriptions and PubSub, but that does not automatically establish protocol-specific library support.
+
+### Revision and inventory consistency
+
+Rechecked all previous 103 reference versions against published XSF HTML or the first revision in the corresponding official `xsf/xeps` XML document. No version discrepancies found. XEP-0025 and XEP-0086 were additionally checked against their published documents. All 105 DOAP entries have a unique sorted XEP identifier, a reference revision, a status, and an English implementation note. The audit headings match the DOAP identifier/version/status tuples.
+
+## Final validation follow-up
+
 - Validate RDF/XML with an RDF parser; compare the final set of versioned entries against this document; verify historical introductions only with commit/tag evidence.
 
 At completion every DOAP entry must have an audited version (or explicit reason no revision can be established), justified status, and concrete gap note where applicable.
