@@ -81,3 +81,10 @@
 - [x] Handle absent HTML and XML elements without serialization work.
 - [x] Cover plain message and nonempty HTML serialization in the message styling test.
 - [ ] Verify corrected regression on Qt 5 and Qt 6 CI, including Windows.
+
+## Stable 1.6: ExtDisco compatibility fixes
+
+- [x] Preserve explicit timezone offsets and interpret zone-less legacy expiry timestamps as UTC.
+- [x] Accept missing port in credential responses, request credentials for cache misses, acknowledge trusted server pushes and avoid replaying previous push entries; accept standard remove and legacy delete.
+- [x] Extend the existing small ExtDisco regression test with non-UTC TTL, push and cache-miss checks.
+- [ ] Confirm Qt5/Qt6 CI and real server STUN/TURN discovery; keep discovery cache policy and live ICE transport behavior unchanged.
