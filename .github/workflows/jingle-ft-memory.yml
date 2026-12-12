@@ -2,6 +2,16 @@ name: Jingle FT memory stability
 
 on:
   # Repeated transfers and allocation profiling are opt-in diagnostics.
+  # Also validate modifications to the profiling fixture itself.
+  pull_request:
+    paths:
+      - 'tests/integration/jingle-ft-memory/**'
+      - '.github/workflows/jingle-ft-memory.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'tests/integration/jingle-ft-memory/**'
+      - '.github/workflows/jingle-ft-memory.yml'
   workflow_dispatch:
 
 permissions:
