@@ -358,11 +358,69 @@ PEP displayed-state payload, private node options, issuer and notification-origi
 - Optional server-assisted XEP-0490 is an improvement, not a reason to mark baseline PEP synchronization partial.
 - The current native bookmarks compatibility gate is an intentional safety policy for existing legacy data; revisit with an explicit migration design before altering production behavior.
 
+## Pass 4 — encryption, hash functions, SCE and JET
+
+Official XSF reference revisions were checked on 2026-12-12. For the legacy OMEMO wire profile the archived revision is linked explicitly; the current XEP revision does not describe that profile. Keep standards-track features and Iris experimental mappings separate. For a partial entry the listed revision is the reviewed target, not a claim that all its requirements are implemented.
+
+### [XEP-0027](https://xmpp.org/extensions/xep-0027.html) — 1.4 — deprecated
+
+Legacy OpenPGP signed presence/message and encrypted-message wire fields. Actual OpenPGP operations are delegated to an application-supplied encryption method; no native Iris OpenPGP provider. Retained for interoperability.
+
+**Evidence / follow-up:** XEP-0027 sections 2–3; Message::xsigned/xencrypted and Status::xsigned in types.cpp, presence task handling in xmpp_tasks.cpp. The historical specification delegates OpenPGP processing to external OpenPGP software. Iris exposes the necessary wire fields, while Psi's optional GPG integration is not itself an Iris implementation of XEP-0373/0374.
+
+### [XEP-0300](https://xmpp.org/extensions/xep-0300.html) — 1.0.0 — complete
+
+hash and hash-used XML codec, algorithm identifiers, disco advertisement, peer algorithm selection and digest helpers for arrays, files, devices and streams. Supports SHA-1, SHA-2, SHA-3 and BLAKE2b profiles used in XMPP.
+
+**Evidence / follow-up:** xmpp_hash.h/.cpp Hash::Hash(QDomElement), toXml, populateFeatures, fastestHash, compute, StreamHash; Qt/QCA and bundled BLAKE2 fallback. XEP-0300 version 1.0.0 separates wire format from the recommendations in XEP-0414. Input validation could be strengthened: typed constructor accepts non-hash element names with a known algo, permissive base64 and wrong digest length; these are validation defects, not missing wire representations. Avoid claiming support for every IANA algorithm.
+
+### [XEP-0380](https://xmpp.org/extensions/xep-0380.html) — 0.4.0 — partial
+
+EME markers for OMEMO and legacy OpenPGP and incoming encryption metadata. Missing consistent generic marker/name handling: Task::encryptionProtocol() does not recognize OMEMO 1/2 and its optional-name fallback condition is inverted. Generic disco API permits advertising EME but Iris does not add it by default.
+
+**Evidence / follow-up:** XEP-0380 sections 3–4 and XML schema; xmpp_task.cpp Task::encryptionProtocol, xmpp_forwarding.cpp, types.cpp, xmpp_omemo.cpp and mucmanager.cpp. The generic Task helper returns the optional name only when it is empty, and maps only the historical OMEMO namespace. Message::setEncryptionProtocol is incoming metadata rather than a general outbound XML codec. Known OMEMO and OpenPGP paths construct EME; application extensions can use raw XML. A shared value type/helper for namespace, optional name, known display label and advertisement could remove duplicate parsing and avoid conflating a wire identifier with a localized label. Showing decrypt failures is application responsibility.
+
+### [XEP-0384](https://xmpp.org/extensions/xep-0384.html) — 0.9.1 — partial
+
+OMEMO 2 (0.9.1 wire profile with signed device labels) and historical legacy 0.3.0 (eu.siacs.conversations.axolotl) for 1:1 chats and key transport. OMEMO 2 supports SCE and MUC encryption, PEP lifecycle, recovery, archive/carbon integration and trust/storage APIs. Missing typed opt-out signaling/notification and automatic signed prekey rotation. MUC member/admin/owner lists must be supplied by the host; Iris lacks the reusable affiliation query tasks (XEP-0045). No OMEMO 1 profile claimed.
+
+**Evidence / follow-up:** Published XEP-0384 0.9.1, dated 2026-04-06, and archived 0.3.0, dated 2018-07-31 (https://xmpp.org/extensions/attic/xep-0384-0.3.0.html). See docs/omemo.md, xmpp_omemo.h/.cpp, xmpp_omemostorage.h/.cpp, encryption trust/session framework, MucManager, tests/message OMEMO and Jingle integration. Modern code signs/verifies labels (0.9.0), uses positive device/key IDs and separate device/bundle PEP nodes, supports prekey replenishment, key exchange acknowledgements and heartbeat, manual recovery and trust decisions via host. Section 4.2 recommends periodic signed-prekey rotation and delayed retirement: ensureSignedPreKey returns immediately while the latest key exists; no age-based rotation found. Section 5.7 opt-out is an encrypted SCE extension; generic SCE can carry it but no typed codec/event or dedicated transition helper found. The host must own consent and plaintext policy, not Iris UI. Section 5.8 requires affiliation lists including offline members; the encryption engine accepts real recipient JIDs rather than inferring from online presence, which is appropriate, but generic affiliation-list tasks are missing in the library. Legacy profile uses the original namespace, per-device bundle node, historical payload and key-only packets; separate modern and legacy sessions, shared identity/trust infrastructure. No legacy MUC or OMEMO 1 namespace support is claimed. Optional IRIS_ENABLE_OMEMO requires libomemo-c/QCA; provider availability is not an implementation gap. Legacy 0.3.0 is recorded in the note rather than duplicating a single XEP URI in the inventory. This static review is not an independent crypto or interoperability certification.
+
+### [XEP-0391](https://xmpp.org/extensions/xep-0391.html) — 0.1.2 — complete
+
+Generic JET content security negotiation, provider registry, AES-GCM stream wrapper, authentication/failure propagation and file offer/request with known-length ranges using fresh secrets. Requires exact plaintext length; indefinite-length streams are not supported. Transport replacement cannot reuse an existing protected stream secret.
+
+**Evidence / follow-up:** XEP-0391 sections 3–7; jingle-jet.cpp, jingle-jet_p.h, JET stream/connection classes, jingle-ft.cpp and docs/jingle-e2e.md. Both cipher profiles are provided by the JET infrastructure; registered key-delivery providers select the supported one. Content owns its protection, selects provider asynchronously, and fails closed after protection is selected. The documented range support includes offset-to-end with known size, each new content uses fresh keys. Automatic resume policy and file scheduling are caller concerns; unsupported indefinite-length streams are documented separately. Reusing a transport secret on another encrypted stream is deliberately prohibited. Do not claim the non-standard OMEMO 2 mapping is part of this XEP.
+
+### [XEP-0396](https://xmpp.org/extensions/xep-0396.html) — 0.2.0 — complete
+
+Published legacy OMEMO key-transport mapping with AES-128-GCM and discovery, when the legacy profile and provider are available. Also implements an experimental Iris OMEMO 2 SCE/AES-256-GCM mapping; the latter is not standardized by XEP-0396 0.2.0.
+
+**Evidence / follow-up:** XEP-0396 sections 2–5 specify the historical OMEMO key-only message and cipher limitation. jingle-jet-omemo.cpp JetOmemo::encryptSecret/decryptSecret and OmemoEncryption::encryptElement/decryptElement; docs/jingle-e2e.md and docs/xsf-proposals/xep-0396-jet-omemo2.md. Code distinguishes legacy 16-byte transport key and modern 32-byte key. Note the common discovery feature is advertised when either mapping is available; a modern-only runtime therefore does not necessarily implement the legacy mapping. Consider distinct discovery of the experimental mapping as standards work progresses; no assertion that the XSF has adopted the proposal.
+
+### [XEP-0414](https://xmpp.org/extensions/xep-0414.html) — 0.4.0 — partial
+
+All mandatory SHA-256, SHA3-256 and BLAKE2b-512 algorithms and all recommended optional modern algorithms are available via Hash. Legacy SHA-1 remains for compatibility; generic fastestHash prioritizes speed and can select SHA-1 before modern SHA-2/SHA-3 algorithms. No distinct security-preferred hash selector.
+
+**Evidence / follow-up:** XEP-0414 section 5 and use-case guidance on selecting hashes for verification. xmpp_hash.h/.cpp implements all required algorithms and advertises supported names; Hash::fastestHash follows hashTypes order and is not a security ranking. Existing XEPs requiring SHA-1 retain their historical behavior. A security-preferred selection helper would make the recommendation reusable without changing performance-specific selection. The informational XEP is relevant to Iris and was absent from the initial inventory.
+
+### [XEP-0420](https://xmpp.org/extensions/xep-0420.html) — 0.5.0 — complete
+
+Generic SCE 1 envelope prepare/restore for message, IQ and presence; all four affixes, configurable minimum padding, XEP-0082 time syntax and acceptance of longer incoming padding. Server-visible elements retained outside and sensitive plaintext discarded during restore. Actual encryption and affix policy selected by the encryption method.
+
+**Evidence / follow-up:** XEP-0420 0.5.0 (2026-06-23), sections 4, 7–10 and 12; xmpp_sce.h/.cpp StanzaContentEncryption::prepare/restore, Profile and isServerProcessedElement; xmpp_omemo.cpp supplies the OMEMO profile, EME and storage hints; tests/message SCE/OMEMO coverage. Current revision changes time format and padding behavior: code emits UTC ISO timestamp, verifies syntax, meets configured minimum before adding random padding and does not impose an incoming upper padding length. Built-in classifier covers table 2 entries, plus carbons private. Future registrar additions need review. The generic prepare helper leaves EME/store insertion to the method, and the OMEMO sender honors explicit no-store policy rather than unconditionally adding store; document that deliberate deviation from default SCE storage guidance. No independent encryption algorithm or GUI is required for SCE itself.
+
+### Additional inventory findings
+
+- XEP-0414 recommendations were moved out of XEP-0300; added separately. The distinction between fastest hash selection and verification policy matters.
+- Legacy OMEMO 0.3.0, modern OMEMO 2 0.9.1 and the local OMEMO 2 JET extension must not be conflated. No OMEMO 1 claim.
+- OTR, modern OpenPGP for XMPP (XEP-0373/0374), and external application encryption plugins are not implied by the generic encryption method registry or EME markers.
+- This is a functional/API review, not a cryptographic security audit. Prioritize interoperability/regression tests and independently review cryptographic protocol properties before broadening implementation claims.
+
 ## Remaining passes
 
 - Remaining core/legacy extensions, authentication profiles, CAPTCHA, link-local transport and auxiliary extensions not covered in pass 2.
 - Remaining auxiliary presence/message extensions and protocol inventory omissions.
-- Encryption, OMEMO (review current and historical revisions separately), SCE, hashing, EME and JET.
 - Jingle session negotiation, ICE, DTLS, RTP, SCTP, IBB/S5B, publication, file transfer, and auxiliary data models.
 - Check for omitted protocol implementations, including helpers in shared sources; check for duplicate or incorrect XEP mappings.
 - Validate RDF/XML with an RDF parser; compare the final set of versioned entries against this document; verify historical introductions only with commit/tag evidence.
