@@ -94,7 +94,7 @@
 - [x] Stream Management: validate modulo acknowledgement counts before changing the queue, handle rejected enable and failed resume, notify acknowledged counts on resume, and exercise the queue/state machine.
 - [x] BoB: validate CID/payload, preserve historical SHA-1 spelling compatibility, reject invalid IQ results and cache entries; test valid/invalid cases.
 - [x] Disco/Caps: scope cached explicit node responses, reject duplicated identities/features and conflicting FORM_TYPE, emit standard xml:lang; test official vectors and live node queries.
-- [x] SCTP: correct explicit channel namespace and extend existing lifecycle test; no new reliability modes.
+- [x] SCTP: correct explicit channel namespace and boolean serialization; cover all negotiated/ordered combinations in the existing lifecycle test; no new reliability modes.
 - [x] EME: recognize OMEMO 1/2 markers and nonempty extension names; no cryptographic changes.
 - [ ] Verify all standard and selected CI jobs, including live Prosody, Qt5/Qt6 and SCTP. Review whether real SM reconnect test is needed in addition to deterministic state-machine cases.
 - [ ] Review remaining audit limitations and issue status separately; no broad feature or architecture expansion before stable.

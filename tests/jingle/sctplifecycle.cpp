@@ -73,15 +73,21 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
 
     QDomDocument doc;
-    ChannelElement channel;
-    channel.id = 3;
-    channel.negotiated = true;
-    channel.protocol = QStringLiteral("ft");
-    const auto element = channel.toXml(&doc);
-    ChannelElement parsed;
-    if (element.namespaceURI() != webrtcDcNs() || !parsed.parse(element) || parsed.id != channel.id
-        || parsed.negotiated != channel.negotiated || parsed.protocol != channel.protocol)
-        qFatal("SCTP channel XML did not round-trip");
+    for (bool negotiated : { false, true }) {
+        for (bool ordered : { false, true }) {
+            ChannelElement channel;
+            channel.id         = 3;
+            channel.negotiated = negotiated;
+            channel.ordered    = ordered;
+            channel.protocol   = QStringLiteral("ft");
+            const auto element = channel.toXml(&doc);
+            ChannelElement parsed;
+            if (element.namespaceURI() != webrtcDcNs() || !parsed.parse(element) || parsed.id != channel.id
+                || parsed.negotiated != channel.negotiated || parsed.ordered != channel.ordered
+                || parsed.protocol != channel.protocol)
+                return fail("SCTP channel XML did not round-trip");
+        }
+    }
 
     Association left(nullptr);
     Association right(nullptr);
