@@ -39,7 +39,7 @@ jobs:
           - name: qt6-qca3-omemo
             qt_major: 6
             qca: qca3
-            deps: qt6-base-dev libomemo-c-dev
+            deps: qt6-base-dev libomemo-c-dev libssl-dev prosody
             options: -DUSE_QT6=ON -DIRIS_SYSTEM_QCA=3 -DIRIS_BUNDLED_QCA=OFF -DIRIS_ENABLE_OMEMO=ON -DIRIS_BUNDLED_OMEMO_C=OFF
 
     name: Linux (${{ matrix.name }})
@@ -71,6 +71,12 @@ jobs:
           sudo apt-get install -y cmake ninja-build zlib1g-dev libusrsctp-dev ${{ matrix.deps }}
 
 
+
+      - name: Stop packaged Prosody service
+        if: matrix.qt_major == 6
+        run: |
+          sudo systemctl stop prosody.service 2>/dev/null || true
+          sudo service prosody stop 2>/dev/null || true
 
       - uses: ./.github/actions/load-dependencies
         with:
@@ -119,7 +125,7 @@ jobs:
             -E '^message_rttomemo$'
 
       - name: Additional OMEMO regression tests
-        if: matrix.name == 'qt6-qca3-omemo' && needs.select-tests.outputs.run == 'true'
+        if: matrix.name == 'qt6-qca3-omemo' && needs.select-tests.outputs.omemo == 'true'
         shell: bash
         run: |
           cmake --build build --parallel 4 --target \
@@ -127,6 +133,34 @@ jobs:
             omemo_element_test omemo_sxe_test message_rttomemo_test
           ctest --test-dir build --output-on-failure --no-tests=error \
             -R '^(iris_muc_omemo|iris_mam_omemo|omemo_jet|omemo_dtls|omemo_bundle_item|omemo_element|omemo_sxe|message_rttomemo)$'
+
+      - name: Generic live stanza regressions and selected JinglePub cases
+        if: matrix.qt_major == 6
+        shell: bash
+        env:
+          RUN_JINGLEPUB: ${{ needs.select-tests.outputs.jinglepub }}
+        run: |
+          set -euo pipefail
+          dir=build/tests/integration/jinglepub-prosody
+          targets=(iris_stanza_prosody_client)
+          args=(stanza "$dir/iris_stanza_prosody_client")
+          if [[ "$RUN_JINGLEPUB" == true ]]; then
+            targets+=(iris_jinglepub_prosody_client)
+            args+=("$dir/iris_jinglepub_prosody_client")
+          fi
+          cmake --build build --parallel 4 --target "${targets[@]}"
+          bash tests/integration/prosody-common/run.sh "${args[@]}"
+
+      - name: Live OMEMO regression profiles
+        if: matrix.name == 'qt6-qca3-omemo' && needs.select-tests.outputs.omemo == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build build --parallel 4 --target iris_omemo_prosody_client
+          bin=build/tests/integration/omemo-prosody/iris_omemo_prosody_client
+          for profile in omemo2 legacy; do
+            bash tests/integration/prosody-common/run.sh "$profile" "$bin"
+          done
 
       - name: Compile installed CMake consumer
         shell: bash
