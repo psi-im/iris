@@ -1,19 +1,7 @@
 name: XMPP core error regressions
 
 on:
-  pull_request:
-    paths:
-      - 'src/xmpp/xmpp-core/**'
-      - 'tests/jingle/coreprotocolerrors.cpp'
-      - 'tests/jingle/CMakeLists.txt'
-      - '.github/workflows/core-protocol-errors.yml'
-  push:
-    branches: [master]
-    paths:
-      - 'src/xmpp/xmpp-core/**'
-      - 'tests/jingle/coreprotocolerrors.cpp'
-      - 'tests/jingle/CMakeLists.txt'
-      - '.github/workflows/core-protocol-errors.yml'
+  # Covered by the standard Linux CI suite; retain an independent manual run.
   workflow_dispatch:
 
 permissions:
