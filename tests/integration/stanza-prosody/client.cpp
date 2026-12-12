@@ -49,11 +49,18 @@ bool check(bool condition, const char *reason)
 // codecs. Equivalent prefix choices and inherited default namespaces are fine.
 QDomDocument parseWire(const QString &xml)
 {
+    // xmlIncoming is an XML stream fragment, not a standalone document.
+    // Stream::xmlToString intentionally omits the inherited jabber:client
+    // namespace. Restore only the stream context; explicit namespaces in
+    // the fragment (including xmlns="") must still be respected.
+    const auto framed = QStringLiteral("<stream xmlns='jabber:client' "
+                                       "xmlns:stream='http://etherx.jabber.org/streams'>")
+        + xml + QStringLiteral("</stream>");
     QDomDocument doc;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
-    if (!doc.setContent(xml, QDomDocument::ParseOption::UseNamespaceProcessing))
+    if (!doc.setContent(framed, QDomDocument::ParseOption::UseNamespaceProcessing))
 #else
-    if (!doc.setContent(xml, true))
+    if (!doc.setContent(framed, true))
 #endif
         return {};
     return doc;
@@ -68,7 +75,7 @@ bool messageNamespaces(Client *sender, Client *receiver)
     bool wireNamespaces = false;
     QObject::connect(receiver, &Client::xmlIncoming, &scope, [&](const QString &xml) {
         const auto doc = parseWire(xml);
-        const auto root = doc.documentElement();
+        const auto root = doc.documentElement().firstChildElement();
         if (root.localName() != QLatin1String("message") || root.attribute(QStringLiteral("id")) != id)
             return;
         auto has = [&](const char *ns, const char *name) {
@@ -82,10 +89,19 @@ bool messageNamespaces(Client *sender, Client *receiver)
                 && body.text() == QLatin1String("Bonjour"))
                 localized = true;
         }
-        if (localized && has("urn:xmpp:sid:0", "origin-id")
-            && has("http://jabber.org/protocol/chatstates", "active")
-            && has("urn:xmpp:receipts", "request") && has("urn:xmpp:hints", "no-copy"))
-            wireNamespaces = true;
+        const bool origin = has("urn:xmpp:sid:0", "origin-id");
+        const bool active = has("http://jabber.org/protocol/chatstates", "active");
+        const bool receipt = has("urn:xmpp:receipts", "request");
+        const bool hint = has("urn:xmpp:hints", "no-copy");
+        const bool valid = root.namespaceURI() == QLatin1String("jabber:client")
+            && localized && origin && active && receipt && hint;
+        wireNamespaces = wireNamespaces || valid;
+        if (!valid) {
+            qWarning() << "Message namespace diagnostics: root" << root.namespaceURI()
+                       << "localized" << localized << "origin" << origin << "active" << active
+                       << "receipt" << receipt << "hint" << hint;
+            qWarning().noquote() << xml;
+        }
     });
     QObject::connect(receiver, &Client::messageReceived, &scope, [&](const Message &message) {
         if (message.id() == id && message.from() == sender->jid()) {
@@ -129,7 +145,7 @@ bool discoLanguage(Client *requester, Client *responder)
     bool wireLanguage = false;
     QObject::connect(requester, &Client::xmlIncoming, &scope, [&](const QString &xml) {
         const auto doc = parseWire(xml);
-        const auto iq = doc.documentElement();
+        const auto iq = doc.documentElement().firstChildElement();
         const auto query = iq.firstChildElement(QStringLiteral("query"));
         if (iq.localName() != QLatin1String("iq") || iq.attribute(QStringLiteral("type")) != QLatin1String("result")
             || query.namespaceURI() != QLatin1String(DiscoNs) || query.attribute(QStringLiteral("node")) != node)
@@ -139,6 +155,8 @@ bool discoLanguage(Client *requester, Client *responder)
             && element.attributeNS(QLatin1String(XmlNs), QStringLiteral("lang")) == identity.lang
             && !element.hasAttribute(QStringLiteral("lang")))
             wireLanguage = true;
+        else
+            qWarning().noquote() << "Unexpected disco identity XML:" << xml;
     });
 
     bool completed = false;
