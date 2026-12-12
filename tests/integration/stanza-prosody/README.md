@@ -35,3 +35,11 @@ two disposable registered accounts:
 Initial cases: localized message bodies, origin ID, receipts, chat state and
 processing hints; disco identity namespace and advertised caps hash. CI
 reports each case name and fails on a timeout or a failed assertion.
+
+The localized disco case checks existing Iris parsing against two fixed input
+forms (standard xml:lang and legacy lang), then performs a live disco request
+with a nonempty identity language. It reports the outgoing/incoming XML and
+caps hashes. QXmlStreamReader independently checks the attribute spelling;
+DISCO_LANGUAGE_STANDARD_WIRE is a diagnostic, not a conformance gate for
+this infrastructure PR. Identity and hash mismatches remain test failures.
+Client XML traces are stream fragments, not byte-for-byte network captures.
