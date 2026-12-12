@@ -60,6 +60,13 @@
 - [x] Validate exact Git blob `907946949c56e80bd29240d6dff176f3e61540b8` with ElementTree and RDFLib 7.5.0: 644 triples, 105 unique XEP entries, valid statuses, versions and English notes.
 - [ ] Address identified implementation gaps in separate tested changes; prioritize ordinary retraction reason/tombstones and wire validation.
 
+## Stable 1.6: ExtDisco compatibility fixes
+
+- [x] Preserve explicit timezone offsets and interpret zone-less legacy expiry timestamps as UTC.
+- [x] Accept missing port in credential responses, request credentials for cache misses, acknowledge trusted server pushes and avoid replaying previous push entries; accept standard remove and legacy delete.
+- [x] Extend the existing small ExtDisco regression test with non-UTC TTL, push and cache-miss checks.
+- [ ] Confirm Qt5/Qt6 CI and real server STUN/TURN discovery; keep discovery cache policy and live ICE transport behavior unchanged.
+
 ## Stable 1.6: generic live stanza regressions
 
 - [x] Share the existing live Prosody endpoint with an independent generic stanza test executable and run both in the same CI build/server.
