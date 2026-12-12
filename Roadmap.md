@@ -36,3 +36,11 @@
 - [ ] Configure the restricted dispatch credential and target repository.
 - [ ] Verify the central publisher before enabling release dispatch.
 - [ ] Verify the first release-triggered upload and binary publication.
+
+## Post-release installation documentation and protocol inventory
+
+- [x] Replace obsolete qmake/Qt 4 instructions with PPA, native SDK and CMake installation/consumption guidance; verify package and target names against Debian and CMake metadata.
+- [x] Inventory implemented XEPs from compiled protocol sources, public APIs, existing protocol documentation and registered regression tests; record library/application boundaries and optional features in XEP-0453 DOAP.
+- [x] Check sorted unique XEP identifiers, status count, balanced XML elements and README cross-reference.
+- [ ] Verify published PPA series and architectures on Launchpad and smoke-test installation of the current binary packages.
+- [ ] Independently validate RDF/XML and review exact XEP revision conformance and introduction versions before publishing those optional DOAP properties; do not infer them from wire namespaces.
