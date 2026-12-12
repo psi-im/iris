@@ -170,8 +170,7 @@ DiscoItem DiscoItem::fromDiscoInfoResult(const QDomElement &q)
 
             id.category = e.attribute("category");
             id.type     = e.attribute("type");
-            id.lang     = e.attributeNS(QStringLiteral("http://www.w3.org/XML/1998/namespace"),
-                                        QStringLiteral("lang"), e.attribute(QStringLiteral("lang")));
+            id.lang     = e.attribute("lang");
             id.name     = e.attribute("name");
 
             identities.append(id);
@@ -200,7 +199,7 @@ QDomElement DiscoItem::toDiscoInfoResult(QDomDocument *doc) const
         idel.setAttribute("category", id.category);
         idel.setAttribute("type", id.type);
         if (!id.lang.isEmpty()) {
-            idel.setAttributeNS(QStringLiteral("http://www.w3.org/XML/1998/namespace"), QStringLiteral("xml:lang"), id.lang);
+            idel.setAttribute("lang", id.lang);
         }
         if (!id.name.isEmpty()) {
             idel.setAttribute("name", id.name);
