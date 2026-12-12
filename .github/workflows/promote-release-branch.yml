@@ -53,6 +53,8 @@ jobs:
             "Net (qt6-qca3-jdns)"
             "Net (qt6-qca3)"
             "protocol-errors"
+            "live-omemo (omemo2)"
+            "live-omemo (legacy)"
           )
 
           # Path-filtered workflows can legitimately report "skipped" on a
@@ -66,11 +68,18 @@ jobs:
           fi
           baseline_id=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_SHA/check-runs?per_page=100" \
             --jq '[.check_runs[].id] | max // 0')
-          for workflow in jingle.yml jinglepub-prosody.yml net.yml core-protocol-errors.yml; do
+          for workflow in ci.yml jingle.yml jinglepub-prosody.yml net.yml core-protocol-errors.yml omemo-prosody.yml; do
             echo "Dispatching full release validation: $workflow"
             gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref master
           done
           fresh_checks=(
+            "Linux (qt5-qca2)"
+            "Linux (qt6-qca3-omemo)"
+            "Desktop (windows-x64)"
+            "Desktop (macos-arm64)"
+            "Desktop (macos-x86_64)"
+            "Android (arm64-v8a)"
+            "Android (x86_64)"
             "transport-sanitizers"
             "qca3-srtp"
             "archlinux-jingle-dtls"
@@ -79,6 +88,8 @@ jobs:
             "Net (qt6-qca3-jdns)"
             "Net (qt6-qca3)"
             "protocol-errors"
+            "live-omemo (omemo2)"
+            "live-omemo (legacy)"
           )
 
           # Release exactly the tip of master, only after the corresponding
