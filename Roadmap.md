@@ -36,3 +36,26 @@
 - [ ] Configure the restricted dispatch credential and target repository.
 - [ ] Verify the central publisher before enabling release dispatch.
 - [ ] Verify the first release-triggered upload and binary publication.
+
+## Post-release installation documentation and protocol inventory
+
+- [x] Replace obsolete qmake/Qt 4 instructions with PPA, native SDK and CMake installation/consumption guidance; verify package and target names against Debian and CMake metadata.
+- [x] Inventory implemented XEPs from compiled protocol sources, public APIs, existing protocol documentation and registered regression tests; record library/application boundaries and optional features in XEP-0453 DOAP.
+- [x] Check sorted unique XEP identifiers, status count, balanced XML elements and README cross-reference.
+- [ ] Verify published PPA series and architectures on Launchpad and smoke-test installation of the current binary packages (Launchpad access blocked during documentation review).
+- [x] Review XEP reference revisions and validate RDF/XML independently; omit unverified historical introduction versions (`xmpp:since`).
+
+### Detailed XEP revision audit
+
+- [x] Define completeness at the Iris library boundary rather than the client UI boundary.
+- [x] Pass 1: 16 XEPs with verified document revisions, code evidence and explicit limitations in `docs/xep-audit.md`; add XEP-0431 to DOAP.
+- [x] Pass 2: 19 additional revision audits; correct Entity Time mapping, add XEP-0068, record concrete form/disco/SM gaps.
+- [x] Pass 3: 19 additional revision audits; add XEP-0223, document PubSub/MAM/administration/legacy bookmarks and forwarding gaps.
+- [x] Pass 4: 8 additional revision audits; distinguish legacy OMEMO, modern OMEMO and experimental JET mapping; add XEP-0414; document EME, prekey and opt-out gaps.
+- [x] Pass 5: 19 additional revision audits; Jingle, RTP, ICE, SCTP, SXE and bytestreams; record extdisco and active recovery gaps.
+- [x] Pass 6: audit all 18 remaining preliminary entries and add XEP-0070, 0082, 0100 and 0264; record CAPTCHA, BoB and other missing protocol details.
+- [x] Every current DOAP XEP has a reference revision, status and implementation note; cross-check IDs against the audit document.
+- [x] Pass 7: cross-check inventory omissions; add XEP-0025 and 0086; record notable unsupported XEPs without speculative planned/wontfix statuses.
+- [x] Recheck all 105 reference revisions against XSF and compare exact DOAP/audit ID-version-status tuples.
+- [x] Validate exact Git blob `907946949c56e80bd29240d6dff176f3e61540b8` with ElementTree and RDFLib 7.5.0: 644 triples, 105 unique XEP entries, valid statuses, versions and English notes.
+- [ ] Address identified implementation gaps in separate tested changes; prioritize ordinary retraction reason/tombstones and wire validation.
