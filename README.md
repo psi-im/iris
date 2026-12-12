@@ -139,11 +139,12 @@ install its dependencies from the configured APT repositories (using sudo).
 By default, it neither installs dependencies nor installs the resulting
 packages. The normal Iris CMake version mechanism is used, or pass
 `--version 1.6.2` explicitly. Neither the version file nor Debian changelog
-or control files in the source tree are modified. JDNS is bundled statically
-from the locked revision so the generated packages do not need a separate
-QJDns package.
+or control files in the source tree are modified. The Debian build uses the system QCA3 and QJDns3 libraries;
+install their matching Qt 6 development packages (including
+`libqjdns-qt6-dev`) before building. The resulting runtime package depends
+on the matching shared libraries.
 
-CI invokes this same script after installing its locked QCA packages.
+CI invokes this same script after installing its locked QCA and QJDns packages.
 
 ## JDNS 3 DNS support
 
@@ -219,6 +220,8 @@ channels.
 
 See the machine-readable [XEP implementation status (DOAP)](iris.doap) for
 the supported extension list, limitations and optional build dependencies.
+The detailed [XEP audit](docs/xep-audit.md) records the reference revisions,
+source evidence and remaining implementation gaps.
 It describes Iris itself, not the full feature set of Psi or another
 application built on Iris. A protocol codec or API does not imply that
 Iris implements all client policy, UI, media capture/playback, or
