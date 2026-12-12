@@ -45,12 +45,48 @@ bool check(bool condition, const char *reason)
     return condition;
 }
 
+// Compare the parsed wire infoset independently of the typed Message/Disco
+// codecs. Equivalent prefix choices and inherited default namespaces are fine.
+QDomDocument parseWire(const QString &xml)
+{
+    QDomDocument doc;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    if (!doc.setContent(xml, QDomDocument::ParseOption::UseNamespaceProcessing))
+#else
+    if (!doc.setContent(xml, true))
+#endif
+        return {};
+    return doc;
+}
+
 bool messageNamespaces(Client *sender, Client *receiver)
 {
     QObject scope;
     const auto id = QStringLiteral("iris-protocol-message-1");
     Message received;
     bool seen = false;
+    bool wireNamespaces = false;
+    QObject::connect(receiver, &Client::xmlIncoming, &scope, [&](const QString &xml) {
+        const auto doc = parseWire(xml);
+        const auto root = doc.documentElement();
+        if (root.localName() != QLatin1String("message") || root.attribute(QStringLiteral("id")) != id)
+            return;
+        auto has = [&](const char *ns, const char *name) {
+            return root.elementsByTagNameNS(QLatin1String(ns), QLatin1String(name)).size() == 1;
+        };
+        const auto bodies = root.elementsByTagNameNS(QStringLiteral("jabber:client"), QStringLiteral("body"));
+        bool localized = false;
+        for (int i = 0; i < bodies.size(); ++i) {
+            const auto body = bodies.at(i).toElement();
+            if (body.attributeNS(QLatin1String(XmlNs), QStringLiteral("lang")) == QLatin1String("fr")
+                && body.text() == QLatin1String("Bonjour"))
+                localized = true;
+        }
+        if (localized && has("urn:xmpp:sid:0", "origin-id")
+            && has("http://jabber.org/protocol/chatstates", "active")
+            && has("urn:xmpp:receipts", "request") && has("urn:xmpp:hints", "no-copy"))
+            wireNamespaces = true;
+    });
     QObject::connect(receiver, &Client::messageReceived, &scope, [&](const Message &message) {
         if (message.id() == id && message.from() == sender->jid()) {
             received = message;
@@ -70,6 +106,7 @@ bool messageNamespaces(Client *sender, Client *receiver)
     sender->sendMessage(message);
 
     return check(waitFor([&]() { return seen; }), "Message not delivered")
+        && check(wireNamespaces, "Message extension namespace or xml:lang changed on wire")
         && check(received.body() == QStringLiteral("Namespace round trip"), "Default message body changed")
         && check(received.body(QStringLiteral("fr")) == QStringLiteral("Bonjour"), "Localized body changed")
         && check(received.originId() == message.originId(), "Origin ID changed")
@@ -91,13 +128,7 @@ bool discoLanguage(Client *requester, Client *responder)
     const auto node = caps.flatten();
     bool wireLanguage = false;
     QObject::connect(requester, &Client::xmlIncoming, &scope, [&](const QString &xml) {
-        QDomDocument doc;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
-        if (!doc.setContent(xml, QDomDocument::ParseOption::UseNamespaceProcessing))
-#else
-        if (!doc.setContent(xml, true))
-#endif
-            return;
+        const auto doc = parseWire(xml);
         const auto iq = doc.documentElement();
         const auto query = iq.firstChildElement(QStringLiteral("query"));
         if (iq.localName() != QLatin1String("iq") || iq.attribute(QStringLiteral("type")) != QLatin1String("result")
@@ -156,13 +187,13 @@ int main(int argc, char **argv)
         return 2;
     }
 
+    bool aliceReady = false;
+    bool bobReady = false;
+    bool failed = false;
     XmppEndpoint alice(aliceJid, QString::fromLocal8Bit(argv[2]), false);
     XmppEndpoint bob(bobJid, QString::fromLocal8Bit(argv[4]), false);
     alice.setCapsNode(QStringLiteral("https://iris-ci.local/protocol"));
     bob.setCapsNode(QStringLiteral("https://iris-ci.local/protocol"));
-    bool aliceReady = false;
-    bool bobReady = false;
-    bool failed = false;
     auto failure = [&](const QString &message) {
         failed = true;
         qCritical().noquote() << message;
