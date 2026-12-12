@@ -207,6 +207,7 @@ ClientStream::ClientStream(Connector *conn, TLSHandler *tlsHandler, QObject *par
 
     d->noop_time = 0;
     connect(&d->noopTimer, SIGNAL(timeout()), SLOT(doNoop()));
+    connect(&d->timeout_timer, &QTimer::timeout, this, &ClientStream::sm_timeout);
 
     d->tlsHandler = tlsHandler;
 }
@@ -241,7 +242,6 @@ ClientStream::ClientStream(const QString &host, const QString &defRealm, ByteStr
     // d->jid = Jid();
     // d->server = QString();
 
-    connect(&(d->timeout_timer), SIGNAL(timeout()), SLOT(sm_timeout()));
 }
 
 ClientStream::~ClientStream()
@@ -259,6 +259,7 @@ void ClientStream::reset(bool all)
 
     d->reset();
     d->noopTimer.stop();
+    d->timeout_timer.stop();
 
     // delete securestream
     delete d->ss;
