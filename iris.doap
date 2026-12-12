@@ -19,13 +19,14 @@
       </GitRepository>
     </repository>
 
-    <!-- Scope: library-side implementation, not a complete XMPP client/server.
-         Complete is used only for self-contained protocol APIs with no known
-         missing library-side functionality in this review; it is not a
-         certification. Partial includes codecs, API subsets and features
-         dependent on application policy or optional backends.
-         Do not infer XEP revisions or first release numbers from namespace
-         suffixes or the current library version. -->
+    <!-- Scope: reusable client-side library protocol implementation, not a
+         complete GUI client or XMPP server. Complete means the necessary
+         wire codecs, protocol logic and reusable helpers exist; application
+         history, policy, UI and media backend ownership are not gaps by
+         themselves. Partial means a missing protocol capability or helper,
+         or an initial classification still awaiting detailed audit.
+         Only audited XEPs carry a specification version. See
+         docs/xep-audit.md for evidence and remaining work. -->
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0004.html"/>
@@ -288,8 +289,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0184.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Receipt request/received message elements; application controls delivery receipt policy and tracking.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.4.0</xmpp:version>
+        <xmpp:note xml:lang="en">Receipt request/received codec and ID accessors. Receipt selection, authorization and tracking are application policy. Historical missing-ID compatibility is retained.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -428,15 +430,17 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0301.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">RTT XML codec, Unicode-aware sender, receiver and timed playback state; application supplies editing/rendering and conversation policy.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0</xmpp:version>
+        <xmpp:note xml:lang="en">RTT packet codec, Unicode-aware sender, sequence recovery, receiver and timed playback. Application supplies consent, clock, routing and display. Sender uses draft-diff mode rather than optional keystroke-timing capture.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0308.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Last-message correction ID wire fields; application applies edits to conversation history.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.2.1</xmpp:version>
+        <xmpp:note xml:lang="en">Correction target ID codec; application chooses and validates the message being corrected using its conversation history.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -463,15 +467,17 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0333.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Displayed chat markers and markable messages; application handles read state and marker policy.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.0</xmpp:version>
+        <xmpp:note xml:lang="en">Displayed and markable fields, separate from receipts. Application tracks displayed state and chooses the referenced ID. Old received/acknowledged markers are not part of this revision.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0334.html"/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang="en">Processing hints in Message.</xmpp:note>
+        <xmpp:version>1.0.0</xmpp:version>
+        <xmpp:note xml:lang="en">All four processing hints can be parsed and serialized. Routing and storage enforcement belong to the receiving service/application.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -576,7 +582,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0393.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Message styling opt-out marker; not a complete styling renderer.</xmpp:note>
+        <xmpp:version>1.1.1</xmpp:version>
+        <xmpp:note xml:lang="en">Supports the unstyled opt-out element. No reusable parser for message styling blocks/spans in Iris; rendering belongs to the application.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -611,7 +618,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0424.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Message retraction v1 fields; application applies retractions to stored messages.</xmpp:note>
+        <xmpp:version>0.6.0</xmpp:version>
+        <xmpp:note xml:lang="en">Retraction action ID and store hint supported. Missing typed ordinary retraction reason and non-moderated tombstone fields (ID, timestamp and reason). History updates and age policy belong to the application.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -624,15 +632,25 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0426.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Unicode code-point offsets in message range helpers.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.3.0</xmpp:version>
+        <xmpp:note xml:lang="en">Code-point indexing and conversion to Qt UTF-16 offsets; grapheme splitting is allowed on receive. Application selects suitable display/selection boundaries.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0428.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Fallback indication ranges in Message; application decides which fallback text to display.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.2.1</xmpp:version>
+        <xmpp:note xml:lang="en">Multiple body/subject fallback ranges, whole-field and empty-element indications, namespace lookup and code-point-to-UTF-16 conversion. Application chooses which fallback to hide.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0431.html"/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.2.0</xmpp:version>
+        <xmpp:note xml:lang="en">Capability-gated full-text filter in MAM page queries. Search semantics/indexing are server-defined; application consumes results.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -645,43 +663,49 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0444.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Reaction message codec; application maintains reaction sets and display.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.2.1</xmpp:version>
+        <xmpp:note xml:lang="en">Reaction set codec including empty-set removal and automatic store hint. Generic disco form APIs expose restrictions; application validates emoji, selects message IDs and maintains reaction state.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0446.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Reusable file metadata codec, including hashes, size and media type.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.2.0</xmpp:version>
+        <xmpp:note xml:lang="en">File metadata XML including date, multilingual description, hashes, MIME type, size, name, dimensions, duration and multiple thumbnails. Application obtains metadata and handles safe local filenames.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0447.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Stateless file sharing metadata, URL/Jingle sources and attached-source wire support; application handles transfer/display policy.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.3.1</xmpp:version>
+        <xmpp:note xml:lang="en">Multiple file-sharing payloads, dispositions, source IDs, URL/Jingle/encrypted/opaque sources and source attachments; existing OOB, SIMS, fallback and hashing APIs allow compatibility messages. Application selects transports and storage.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0448.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Encrypted SFS source codec, cipher identifiers, keys, IVs and hashes; application handles payload encryption/decryption and transport.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.2.0</xmpp:version>
+        <xmpp:note xml:lang="en">Encrypted source codec, all three specified cipher profiles, random key/IV generation, ciphertext hashing and byte-array/streaming crypto. GCM requires appended tags; streaming GCM input must be seekable. QCA provider availability and final hash verification/commit are caller concerns.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0453.html"/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang="en">Machine-readable project metadata in RDF/XML.</xmpp:note>
+        <xmpp:version>0.1.2</xmpp:version>
+        <xmpp:note xml:lang="en">RDF/XML DOAP project metadata published in the source repository.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0461.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Message replies and associated fallback fields; application resolves reply targets and renders replies.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.2.1</xmpp:version>
+        <xmpp:note xml:lang="en">Reply ID/JID codec, stable IDs and fallback range helpers. Application selects the correct target and composes quoted fallback from history.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
