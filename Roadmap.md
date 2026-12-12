@@ -55,5 +55,7 @@
 - [x] Pass 5: 19 additional revision audits; Jingle, RTP, ICE, SCTP, SXE and bytestreams; record extdisco and active recovery gaps.
 - [x] Pass 6: audit all 18 remaining preliminary entries and add XEP-0070, 0082, 0100 and 0264; record CAPTCHA, BoB and other missing protocol details.
 - [x] Every current DOAP XEP has a reference revision, status and implementation note; cross-check IDs against the audit document.
-- [ ] Recheck omitted protocol mappings and verify final RDF/XML with a standards-compliant parser.
+- [x] Pass 7: cross-check inventory omissions; add XEP-0025 and 0086; record notable unsupported XEPs without speculative planned/wontfix statuses.
+- [x] Recheck all 105 reference revisions against XSF and compare exact DOAP/audit ID-version-status tuples.
+- [ ] Verify original final RDF/XML with a standards-compliant parser.
 - [ ] Address identified implementation gaps in separate tested changes; prioritize ordinary retraction reason/tombstones and wire validation.
