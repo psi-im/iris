@@ -84,7 +84,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0047.html"/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang="en">IBB connection lifecycle, stanza exchange and byte-stream interface.</xmpp:note>
+        <xmpp:version>2.0.1</xmpp:version>
+        <xmpp:note xml:lang="en">IQ-based IBB open, bidirectional data, sequence handling, close and manager/connection API. Optional message-based data transport is not implemented.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -139,7 +140,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0065.html"/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang="en">SOCKS5 bytestream negotiation and direct/proxy connections.</xmpp:note>
+        <xmpp:version>1.8.2</xmpp:version>
+        <xmpp:note xml:lang="en">Direct and proxied SOCKS5 bytestream negotiation, proxy discovery/activation tasks, TCP streams and optional UDP datagrams.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -282,14 +284,16 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0166.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Jingle session/content negotiation and transport/application framework; supported actions and media depend on registered implementations.</xmpp:note>
+        <xmpp:version>1.1.2</xmpp:version>
+        <xmpp:note xml:lang="en">Generic Jingle session and content state machines, application/transport registry, session/content/transport negotiation, error and tie-break handling. Generic security-info action dispatch is not implemented.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0167.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">RTP application negotiation, packet I/O and media direction handling; codecs and capture/playback are external.</xmpp:note>
+        <xmpp:version>1.2.3</xmpp:version>
+        <xmpp:note xml:lang="en">RTP audio/video descriptions, initial offer/answer, payload negotiation, direction changes, advisory description-info, session-info notifications and packet/media-provider interfaces. No complete dynamic codec/track renegotiation or generic SDES-SRTP negotiation; active RTP transport replacement is restricted.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -311,7 +315,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0176.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">ICE-UDP transport and candidate processing; runtime connectivity depends on available network and STUN/TURN services.</xmpp:note>
+        <xmpp:version>1.1.1</xmpp:version>
+        <xmpp:note xml:lang="en">Standard ice-udp:1 wire codec and shared ICE agent for UDP candidates, STUN/TURN connectivity, nomination and transport-info updates. Full active-session ICE restart/recovery is not established; active RTP replacement is restricted.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -365,7 +370,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0215.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">External service discovery v2, credentials and cached service selection.</xmpp:note>
+        <xmpp:version>1.0.0</xmpp:version>
+        <xmpp:note xml:lang="en">Extdisco v2 service and credential queries, type filtering, service cache and push parsing. Missing push IQ acknowledgement and reliable service-origin scoping; credential results without optional port are rejected; expiry parser does not preserve full timezone/precision.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -402,8 +408,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0234.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Jingle file transfer v5, range negotiation, checksums and receipts; application owns storage, scheduling and completion policy.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.19.1</xmpp:version>
+        <xmpp:note xml:lang="en">File-transfer:5 offer/request, multiple contents, ranged transfers, file metadata, checksum negotiation/verification, receipt and completion/abort lifecycle; registered transports include IBB and S5B. Application supplies QIODevice and storage/consent policy.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -417,15 +424,17 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0260.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Jingle SOCKS5 transport with candidate negotiation and proxy/direct connections.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.3</xmpp:version>
+        <xmpp:note xml:lang="en">Jingle S5B candidate exchange, direct/proxy connection selection, priority tie-break, candidate-used/error, proxy activation/error and TCP/UDP transport modes; replacement handled through generic Jingle lifecycle.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0261.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Jingle IBB transport and connection lifecycle.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0</xmpp:version>
+        <xmpp:note xml:lang="en">Jingle IBB sid/block-size negotiation, manager-scoped connections and incoming stream routing, multiple sessions, IQ-based data and close lifecycle.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -440,7 +449,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0284.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Shared XML editing transport and document handling; application supplies editor/UI.</xmpp:note>
+        <xmpp:version>0.1.4</xmpp:version>
+        <xmpp:note xml:lang="en">One-to-one shared XML editing with Jingle host negotiation, document snapshots, record edits, ordering/conflict resolution and permissions. Multi-party session joining/host coordination is not implemented.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -454,15 +464,17 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0293.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">RTCP feedback negotiation in Jingle RTP descriptions; external media engine must implement negotiated feedback.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.2</xmpp:version>
+        <xmpp:note xml:lang="en">Description-level and payload-level RTCP feedback and trr-int codec, parameter preservation, offer/answer subset validation including default trr-int=0. Media provider implements the negotiated feedback behavior.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0294.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">RTP header extension negotiation; external media engine handles extensions.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.1.2</xmpp:version>
+        <xmpp:note xml:lang="en">RTP header extension ID/URI, senders and parameters codec, RFC8285 ID ranges and offer/answer compatibility validation. Packet extension processing belongs to the registered media provider.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -508,8 +520,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0320.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">DTLS fingerprint negotiation and DTLS-SRTP packet transport; depends on QCA3 and media backend.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.0</xmpp:version>
+        <xmpp:note xml:lang="en">DTLS fingerprint and setup role negotiation, certificate fingerprint verification, authenticated DTLS association and SRTP key export/packet-provider bridge. QCA and external media backend supply TLS and SRTP primitives.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -531,36 +544,41 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0338.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Jingle content grouping including BUNDLE when transport/application permits it.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.1.1</xmpp:version>
+        <xmpp:note xml:lang="en">Grouping XML and initial BUNDLE negotiation, active-session content-add/content-accept with complete proposed/accepted membership and transactional rejection/rollback. No arbitrary regrouping of already accepted content or coordinated active-call association restart.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0339.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">RTP source-specific media attribute signaling.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.1</xmpp:version>
+        <xmpp:note xml:lang="en">Source-specific SSRC attributes, source parameters and SSRC grouping XML models; negotiated descriptions available to media backend and bundle routing.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0343.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">WebRTC DataChannel signaling, SCTP association and channel handling; requires IRIS_ENABLE_JINGLE_SCTP.</xmpp:note>
+        <xmpp:version>0.3.1</xmpp:version>
+        <xmpp:note xml:lang="en">DTLS/SCTP mapping and in-band WebRTC DataChannel association, reliable ordered channel creation and channel lifecycle. Explicit channel signaling is incomplete: sctpmap streams absent, channel serializer uses the SCTP mapping namespace rather than WebRTC DataChannel namespace, and transport feature selection does not configure requested channel reliability.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0353.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Jingle message initiation XML, actions and extensions; application coordinates call/proposal policy.</xmpp:note>
+        <xmpp:version>0.8.0</xmpp:version>
+        <xmpp:note xml:lang="en">JMI:0 propose/ringing/proceed/reject/retract/finish codec, typed application description callbacks, reason, tie-break and migration extensions. Missing reusable JMI proposal lifecycle/tie-break coordinator and outgoing message helper enforcing chat/store and response routing.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0358.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Jingle session publication and published-session provider; application supplies media and publication policy.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.4</xmpp:version>
+        <xmpp:note xml:lang="en">Jingle publication and metadata codec, XMPP start URI parser/generator, publication manager/provider lifecycle and generic PubSub integration for available sessions.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -589,7 +607,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0371.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Jingle ICE transport namespace and ICE/DTLS transport implementation.</xmpp:note>
+        <xmpp:version>0.3.1</xmpp:version>
+        <xmpp:note xml:lang="en">ice:0 transport and UDP candidate negotiation, trickle ICE, DTLS/SCTP integration. ICE-TCP candidate type signaling and connection establishment are not implemented; active-session restart/recovery restrictions remain.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
