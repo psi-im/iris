@@ -18,6 +18,8 @@ concurrency:
 jobs:
   select-tests:
     uses: ./.github/workflows/jingle-filter.yml
+    with:
+      include-protocol: true
 
   durable-jinglepub:
     needs: select-tests
@@ -44,13 +46,17 @@ jobs:
           install-mode: apt
           qca-directory: qca-release
 
-      - name: Build live JinglePub client
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: iris-prosody-ubuntu-24.04
+
+      - name: Build live Prosody clients
         shell: bash
         run: |
           set -euo pipefail
           cmake -S tests/integration/jinglepub-prosody -B build-jinglepub-prosody -G Ninja \
-            -DCMAKE_BUILD_TYPE=Debug
-          cmake --build build-jinglepub-prosody --target iris_jinglepub_prosody_client --parallel 4
+            -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          cmake --build build-jinglepub-prosody --target iris_jinglepub_prosody_client iris_stanza_prosody_client --parallel 4
 
       - name: Start local Prosody
         shell: bash
@@ -64,6 +70,8 @@ jobs:
           prosodyctl --config "$cfg" check config
           prosodyctl --config "$cfg" register user01 localhost ci-pass-01
           prosodyctl --config "$cfg" register user02 localhost ci-pass-02
+          prosodyctl --config "$cfg" register protocol01 localhost ci-pass-protocol01
+          prosodyctl --config "$cfg" register protocol02 localhost ci-pass-protocol02
           prosody -F --config "$cfg" >"$RUNNER_TEMP/prosody-jinglepub.log" 2>&1 &
           echo $! >"$RUNNER_TEMP/prosody-jinglepub.pid"
           for i in $(seq 1 100); do
@@ -95,11 +103,19 @@ jobs:
           "$bin" user02@localhost ci-pass-02 race 2>&1 | tee "$RUNNER_TEMP/jinglepub-race.log"
           grep -F 'LIVE_JINGLEPUB_RESULT=success' "$RUNNER_TEMP/jinglepub-race.log"
 
+      - name: Verify generic stanza protocol cases
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$GITHUB_WORKSPACE/build-jinglepub-prosody/iris_stanza_prosody_client"
+          "$bin" protocol01@localhost/alice ci-pass-protocol01 protocol02@localhost/bob ci-pass-protocol02 2>&1 | tee "$RUNNER_TEMP/stanza-protocol.log"
+          grep -F 'LIVE_PROTOCOL_RESULT=success' "$RUNNER_TEMP/stanza-protocol.log"
+
       - name: Show integration logs
         if: always()
         shell: bash
         run: |
-          for file in "$RUNNER_TEMP/jinglepub-clean.log" "$RUNNER_TEMP/jinglepub-race.log"; do
+          for file in "$RUNNER_TEMP/jinglepub-clean.log" "$RUNNER_TEMP/jinglepub-race.log" "$RUNNER_TEMP/stanza-protocol.log"; do
             if [[ -f "$file" ]]; then
               echo "--- $(basename "$file") ---"
               cat "$file"
