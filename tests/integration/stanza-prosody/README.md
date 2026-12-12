@@ -8,8 +8,9 @@ specialized fixtures.
 
 The existing `jinglepub-prosody.yml` workflow builds both executables against
 one Iris library and runs them against the same disposable loopback Prosody.
-The generic suite uses its own two test accounts. The existing JinglePub
-cases and their CI job remain in place.
+The generic suite runs on every PR/master CI and uses its own two test
+accounts. The existing JinglePub cases share the job, but are built and run
+only on relevant changes or manual dispatch.
 
 Add a named function to the `cases` array in `client.cpp`. Each receives
 two authenticated Clients. Use public Iris APIs, unique test stanza IDs,
