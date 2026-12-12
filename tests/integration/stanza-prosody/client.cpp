@@ -151,12 +151,24 @@ bool discoLanguage(Client *requester, Client *responder)
             || query.namespaceURI() != QLatin1String(DiscoNs) || query.attribute(QStringLiteral("node")) != node)
             return;
         const auto element = query.firstChildElement(QStringLiteral("identity"));
+        // QDom's non-namespace-aware lookup can match an attribute by
+        // local name, including xml:lang. Inspect its expanded name instead.
+        bool unqualifiedLang = false;
+        const auto attributes = element.attributes();
+        for (int i = 0; i < attributes.size(); ++i) {
+            const auto attribute = attributes.item(i).toAttr();
+            if (attribute.namespaceURI().isEmpty() && attribute.name() == QLatin1String("lang"))
+                unqualifiedLang = true;
+        }
+        const auto lang = element.attributeNS(QLatin1String(XmlNs), QStringLiteral("lang"));
         if (element.attribute(QStringLiteral("name")) == identity.name
-            && element.attributeNS(QLatin1String(XmlNs), QStringLiteral("lang")) == identity.lang
-            && !element.hasAttribute(QStringLiteral("lang")))
+            && lang == identity.lang && !unqualifiedLang) {
             wireLanguage = true;
-        else
+        } else {
+            qWarning() << "Disco identity diagnostics: name" << element.attribute(QStringLiteral("name"))
+                       << "xml:lang" << lang << "unqualified lang" << unqualifiedLang;
             qWarning().noquote() << "Unexpected disco identity XML:" << xml;
+        }
     });
 
     bool completed = false;
