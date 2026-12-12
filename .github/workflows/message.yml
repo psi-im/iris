@@ -1,34 +1,7 @@
 name: Message protocol regressions
 
 on:
-  pull_request:
-    paths:
-      - 'src/xmpp/xmpp-im/types.cpp'
-      - 'src/xmpp/xmpp-im/xmpp_message.h'
-      - 'src/xmpp/xmpp-im/xmpp_rtt*'
-      - 'src/xmpp/xmpp-im/xmpp_xmlcommon*'
-      - 'src/xmpp/xmpp-core/parser.cpp'
-      - 'src/xmpp/xmpp-core/parser.h'
-      - 'src/xmpp/xmpp-im/xmpp_forwarding.cpp'
-      - 'src/xmpp/xmpp-im/xmpp_tasks.cpp'
-      - 'src/xmpp/xmpp-im/xmpp_reference.cpp'
-      - 'tests/message/**'
-      - 'CMakeLists.txt'
-      - '.github/workflows/message.yml'
-  push:
-    paths:
-      - 'src/xmpp/xmpp-im/types.cpp'
-      - 'src/xmpp/xmpp-im/xmpp_message.h'
-      - 'src/xmpp/xmpp-im/xmpp_rtt*'
-      - 'src/xmpp/xmpp-im/xmpp_xmlcommon*'
-      - 'src/xmpp/xmpp-core/parser.cpp'
-      - 'src/xmpp/xmpp-core/parser.h'
-      - 'src/xmpp/xmpp-im/xmpp_forwarding.cpp'
-      - 'src/xmpp/xmpp-im/xmpp_tasks.cpp'
-      - 'src/xmpp/xmpp-im/xmpp_reference.cpp'
-      - 'tests/message/**'
-      - 'CMakeLists.txt'
-      - '.github/workflows/message.yml'
+  # Covered by the standard Linux CI suite; retain an independent manual run.
   workflow_dispatch:
 
 permissions:

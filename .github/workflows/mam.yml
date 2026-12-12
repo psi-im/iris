@@ -1,25 +1,7 @@
 name: MAM regressions
 
 on:
-  pull_request:
-    paths:
-      - 'src/xmpp/xmpp-im/xmpp_mam*'
-      - 'src/xmpp/xmpp-im/xmpp_tasks.cpp'
-      - 'src/xmpp/xmpp-im/xmpp_forwarding.cpp'
-      - 'src/xmpp/xmpp-im/types.cpp'
-      - 'tests/mam/**'
-      - 'CMakeLists.txt'
-      - '.github/workflows/mam.yml'
-  push:
-    branches: [master]
-    paths:
-      - 'src/xmpp/xmpp-im/xmpp_mam*'
-      - 'src/xmpp/xmpp-im/xmpp_tasks.cpp'
-      - 'src/xmpp/xmpp-im/xmpp_forwarding.cpp'
-      - 'src/xmpp/xmpp-im/types.cpp'
-      - 'tests/mam/**'
-      - 'CMakeLists.txt'
-      - '.github/workflows/mam.yml'
+  # Covered by the standard Linux CI suite; retain an independent manual run.
   workflow_dispatch:
 
 permissions:

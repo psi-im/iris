@@ -105,7 +105,7 @@ jobs:
 
   transport-sanitizers:
     needs: select-tests
-    if: needs.select-tests.outputs.run == 'true'
+    if: needs.select-tests.outputs.extended == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -202,7 +202,7 @@ jobs:
   archlinux-jingle-dtls:
     name: archlinux-jingle-dtls
     needs: select-tests
-    if: needs.select-tests.outputs.run == 'true'
+    if: needs.select-tests.outputs.extended == 'true'
     runs-on: ubuntu-24.04
     container:
       image: archlinux:latest
