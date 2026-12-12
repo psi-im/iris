@@ -1005,6 +1005,12 @@ void ClientStream::processNext()
             d->jid   = d->client.jid();
             d->state = Active;
             setNoopTime(d->noop_time);
+            const int resumedAckCount = d->client.sm.takeAckedCount();
+            if (resumedAckCount) {
+                emit stanzasAcked(resumedAckCount);
+                if (!self)
+                    return;
+            }
             if (!d->quiet_reconnection)
                 emit authenticated();
             if (!self)
@@ -1056,6 +1062,8 @@ void ClientStream::processNext()
             qDebug() << "Stream Management: [INF] Received ack amount: " << ack_cnt;
 #endif
             emit stanzasAcked(ack_cnt);
+            if (!self)
+                return;
             break;
         }
         case CoreProtocol::ESMConnTimeout: {
@@ -1081,6 +1089,12 @@ void ClientStream::processNext()
 #ifdef XMPP_DEBUG
             qDebug() << "Stream Management: [INF] Resuming session failed";
 #endif
+            const int ackCount = d->client.sm.takeAckedCount();
+            if (ackCount) {
+                emit stanzasAcked(ackCount);
+                if (!self)
+                    return;
+            }
             reset();
             d->quiet_reconnection = false;
             emit error(ErrSmResume);

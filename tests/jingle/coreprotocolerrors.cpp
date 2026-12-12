@@ -146,11 +146,37 @@ static void testStream()
           "Stream error lost xml:lang on its description");
 }
 
+static void testSMAcknowledgements()
+{
+    StreamManagement sm;
+    QDomDocument doc;
+    sm.start(QStringLiteral("resume"));
+    sm.state().server_last_handled = 0xfffffffeu;
+    const auto first = doc.createElement(QStringLiteral("message"));
+    const auto second = doc.createElement(QStringLiteral("presence"));
+    const auto third = doc.createElement(QStringLiteral("iq"));
+    sm.addUnacknowledgedStanza(first);
+    sm.addUnacknowledgedStanza(second);
+    sm.addUnacknowledgedStanza(third);
+    check(!sm.processAcknowledgement(2), "Excess acknowledgement accepted");
+    check(sm.state().send_queue.size() == 3 && sm.takeAckedCount() == 0,
+          "Invalid acknowledgement modified the queue");
+    check(sm.processAcknowledgement(0), "Wrapped acknowledgement rejected");
+    check(sm.takeAckedCount() == 2 && sm.state().send_queue.size() == 1, "Wrong wrapped acknowledgement count");
+    check(sm.processAcknowledgement(0) && sm.takeAckedCount() == 0, "Duplicate acknowledgement counted twice");
+    check(!sm.processAcknowledgement(0xffffffffu), "Stale acknowledgement accepted");
+    check(sm.resume(0), "Valid resume rejected");
+    check(sm.getUnacknowledgedStanza() == third && sm.getUnacknowledgedStanza().isNull(),
+          "Resume did not replay exactly the unacknowledged tail");
+    check(sm.processAcknowledgement(1) && sm.takeAckedCount() == 1, "Final acknowledgement lost");
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     testSasl();
     testBinding();
     testStream();
+    testSMAcknowledgements();
     return 0;
 }
