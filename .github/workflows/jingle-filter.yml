@@ -1,16 +1,19 @@
-name: Jingle test selection
+name: Additional test selection
 
 on:
   workflow_call:
     inputs:
-      include-protocol:
-        description: Also run for generic XMPP stanza integration changes
-        type: boolean
-        default: false
+      suite:
+        description: Additional test suite
+        type: string
+        default: jingle
     outputs:
       run:
-        description: Whether the caller should run its Jingle tests
+        description: Run the additional suite
         value: ${{ jobs.select-tests.outputs.run }}
+      extended:
+        description: Run expensive Jingle variants
+        value: ${{ jobs.select-tests.outputs.extended }}
 
 permissions:
   contents: read
@@ -20,57 +23,14 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       run: ${{ steps.select.outputs.run }}
+      extended: ${{ steps.select.outputs.extended }}
     steps:
       - uses: actions/checkout@v4
-        if: github.event_name != 'workflow_dispatch'
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Select Jingle test runs
+      - name: Select additional tests
         id: select
-        shell: bash
         env:
-          INCLUDE_PROTOCOL: ${{ inputs.include-protocol }}
-        run: |
-          python3 - <<'PYTHON'
-          import json
-          import os
-          import subprocess
-
-          def git(*args):
-              return subprocess.check_output(['git', *args]).decode('utf-8', errors='replace')
-
-          event_name = os.environ['GITHUB_EVENT_NAME']
-          with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as handle:
-              event = json.load(handle)
-
-          run = True
-          if event_name != 'workflow_dispatch':
-              pr = event.get('pull_request')
-              head = pr['head']['sha'] if pr else event['after']
-              message = git('log', '-1', '--format=%B', head)
-              if 'skip ci' in message.lower():
-                  run = False
-                  print('Skipping Jingle tests: head commit contains skip ci')
-              elif pr and 'jingle' in pr['head']['ref'].lower():
-                  print('Running Jingle tests: PR branch contains jingle')
-              else:
-                  if pr:
-                      files = git('diff', '--name-only', '-z', pr['base']['sha'] + '...' + head)
-                  elif event['before'] == '0' * 40:
-                      files = git('show', '--pretty=format:', '--name-only', '-z', head)
-                  else:
-                      files = git('diff', '--name-only', '-z', event['before'], head)
-                  paths = [path for path in files.split('\0') if path]
-                  run = any('jingle' in path.lower() for path in paths)
-                  if os.environ.get('INCLUDE_PROTOCOL') == 'true':
-                      run = run or any(path.startswith(('src/xmpp/', 'tests/integration/stanza-prosody/',
-                                                        'tests/integration/prosody-common/'))
-                                       or path in ('CMakeLists.txt', 'dependencies.lock.json',
-                                                   '.github/workflows/jingle-filter.yml') for path in paths)
-                  print(f'Changed paths require integration tests: {run}')
-
-          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as handle:
-              handle.write(f'run={str(run).lower()}\n')
-          PYTHON
+          SUITE: ${{ inputs.suite }}
+        run: python3 admin/select-ci-tests.py --suite "$SUITE"
