@@ -34,5 +34,5 @@ target_link_libraries(iris_jinglepub_prosody_client PRIVATE
 )
 
 # Small generic protocol checks use the same Iris build and live server.
-add_executable(iris_stanza_prosody_client ../stanza-prosody/client.cpp)
+add_executable(iris_stanza_prosody_client ../stanza-prosody/client.cpp ../stanza-prosody/smreconnect.cpp)
 target_link_libraries(iris_stanza_prosody_client PRIVATE Iris::Iris Qt6::Core Qt6::Network Qt6::Xml)

@@ -88,3 +88,15 @@
 - [x] Accept missing port in credential responses, request credentials for cache misses, acknowledge trusted server pushes and avoid replaying previous push entries; accept standard remove and legacy delete.
 - [x] Extend the existing small ExtDisco regression test with non-UTC TTL, push and cache-miss checks.
 - [ ] Confirm Qt5/Qt6 CI and real server STUN/TURN discovery; keep discovery cache policy and live ICE transport behavior unchanged.
+
+## Stable 1.6: remaining protocol correctness fixes
+
+- [x] Stream Management: validate modulo acknowledgement counts before changing the queue, handle rejected enable and failed resume, notify acknowledged counts on resume, and exercise the queue/state machine.
+- [x] BoB: validate CID/payload, preserve historical SHA-1 spelling compatibility, reject invalid IQ results and cache entries; test valid/invalid cases.
+- [x] Disco/Caps: scope cached explicit node responses, reject duplicated identities/features and conflicting FORM_TYPE at XData ingestion, share normalization between XML parsing and setFields, emit standard xml:lang; test official vectors and live node queries.
+- [x] SCTP: correct explicit channel namespace and boolean serialization; cover all negotiated/ordered combinations in the existing lifecycle test; no new reliability modes.
+- [x] EME: recognize OMEMO 1/2 markers and nonempty extension names; no cryptographic changes.
+- [x] Live Prosody comparison at baseline `6cd9060` vs fixed `5602080`: two explicit TCP resumes deliver exactly once; baseline delays resumed ACK notification, fixed branch reports immediately. Both timed out on quiet reconnect: the SM timer was connected only in the server constructor. Connect it in the client constructor and stop it on reset.
+- [ ] Verify live SM over real loopback TCP with Prosody: initial ACK, lost ACK vs unhandled replay, repeated explicit reconnects, quiet timeout reconnect, destroyed server session and immediate ACK notifications; compare the same fixture with the pre-PR master revision.
+- [ ] Verify all standard and selected CI jobs, including live Prosody, Qt5/Qt6 and SCTP.
+- [ ] Review remaining audit limitations and issue status separately; no broad feature or architecture expansion before stable.

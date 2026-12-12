@@ -4,6 +4,7 @@
 #include <iris/xmpp_discoitem.h>
 #include <iris/xmpp_message.h>
 #include <iris/xmpp_tasks.h>
+#include <iris/xmpp_caps.h>
 
 #include <QtCrypto>
 #include <QCoreApplication>
@@ -14,6 +15,8 @@
 
 using namespace XMPP;
 using IrisTest::XmppEndpoint;
+
+bool smReconnect(Client *receiver, const Jid &jid, const QString &password);
 
 namespace {
 
@@ -253,16 +256,37 @@ bool discoCaps(Client *requester, Client *responder)
     qInfo().noquote() << "DISCO_LANGUAGE_RESULT typedIdentity=" << typedIdentity
                       << "expectedHash=" << caps.version() << "receivedHash=" << computedHash;
 
-    // Report protocol spelling independently of the functional round trip.
-    // A legacy spelling is a diagnostic, not a reason to change production
-    // code in this infrastructure PR; the maintainer will decide separately.
+    // Require the standard wire spelling as well as the functional round trip.
     const bool standardWire = outgoingLanguage.standard == identity.lang
         && incomingLanguage.standard == identity.lang
         && outgoingLanguage.legacy.isEmpty() && incomingLanguage.legacy.isEmpty();
     qInfo() << "DISCO_LANGUAGE_STANDARD_WIRE=" << standardWire;
 
+    if (!finished || !success || computedHash != caps.version())
+        return false;
+    // Seed the verified cache, then request a different (nonexistent) node.
+    // The request must reach the peer rather than return the cached identity.
+    requester->capsManager()->setEnabled(true);
+    requester->capsManager()->observeCaps(responder->jid(), caps);
+    requester->capsManager()->updateDisco(responder->jid(), item);
+    if (!check(!requester->capsManager()->disco(responder->jid()).features().isEmpty(), "Caps cache not seeded"))
+        return false;
+    bool missingCompleted = false;
+    bool missingSuccess = false;
+    auto *missing = new JT_DiscoInfo(requester->rootTask());
+    missing->get(responder->jid(), QStringLiteral("urn:iris:test:missing-node"));
+    QObject::connect(missing, &Task::finished, &scope, [&]() {
+        missingSuccess = missing->success();
+        missingCompleted = true;
+    });
+    missing->go(true);
+    if (!check(waitFor([&]() { return missingCompleted; }) && !missingSuccess,
+               "Explicit unknown disco node was served from another node cache"))
+        return false;
+
     return check(finished, "Disco request timed out")
         && check(success, "Disco request failed")
+        && check(standardWire, "Disco identity did not use xml:lang")
         && check(wireIdentity && outgoingLanguage.found && incomingLanguage.found,
                  "Disco identity namespace or attributes changed or capture missing")
         && check(typedIdentity, "Disco identity changed")
@@ -281,8 +305,8 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QCA::Initializer qca;
-    if (argc != 5) {
-        qCritical() << "Usage:" << argv[0] << "<alice-full-jid> <password> <bob-full-jid> <password>";
+    if (argc != 7) {
+        qCritical() << "Usage:" << argv[0] << "<alice-full-jid> <password> <bob-full-jid> <password> <sm-full-jid> <password>";
         return 2;
     }
 
@@ -311,6 +335,11 @@ int main(int argc, char **argv)
         qCritical() << "Could not connect both Prosody clients";
         return 1;
     }
+
+    const Jid smJid(QString::fromLocal8Bit(argv[5]));
+    if (!smJid.isValid() || smJid.resource().isEmpty() || smJid.bare() == aliceJid.bare()
+        || smJid.bare() == bobJid.bare() || !smReconnect(bob.client(), smJid, QString::fromLocal8Bit(argv[6])))
+        return 1;
 
     // Add small independent wire regressions here. Reuse the server and login
     // fixture; a case must use unique IDs and leave no pending callbacks.
