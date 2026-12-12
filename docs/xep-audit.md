@@ -79,7 +79,7 @@ Capability-gated full-text filter in MAM page queries. Search semantics/indexing
 
 Reaction set codec including empty-set removal and automatic store hint. Generic disco form APIs expose restrictions; application validates emoji, selects message IDs and maintains reaction state.
 
-**Evidence / follow-up:** types.cpp Message::Reactions, toStanza/fromStanza; generic DiscoItem/XData expose max_reactions_per_user and allowlist. Follow-up: validate reaction child namespace and empty text; explicit empty-set roundtrip coverage.
+**Evidence / follow-up:** types.cpp Message::Reactions, toStanza/fromStanza; generic DiscoItem/XData expose max_reactions_per_user and allowlist. Follow-up: explicit empty-set roundtrip coverage and empty-text behavior. Maintainer decision: do not add per-reaction child namespace checks; existing parent namespace validation is sufficient.
 
 ### [XEP-0446](https://xmpp.org/extensions/xep-0446.html) — 0.2.0 — complete
 
@@ -111,9 +111,131 @@ Reply ID/JID codec, stable IDs and fallback range helpers. Application selects t
 
 **Evidence / follow-up:** types.cpp Message::Reply, setReply, toStanza/fromStanza and fallback helpers; tests/message/replies.cpp. No thread/history GUI required.
 
+## Pass 2 — stream management, discovery, registration and forms
+
+### [XEP-0004](https://xmpp.org/extensions/xep-0004.html) — 2.13.2 — partial
+
+All form and field types, field validation, options and media fields are supported. Multi-item results are read-only; reported field types and multiple values in result cells are lost, and reported/item serialization is missing.
+
+**Evidence / follow-up:** xmpp_xdata.h/.cpp: XData::Field supports the ten field types, required/optional values and basic validation. ReportField only retains label/name; ReportItem is QMap<QString, QString>; fromXml uses one subTagText value per cell. toXml emits fields but not reported/item. Add a lossless result-table model and output support. Presentation and workflow remain caller-owned.
+
+### [XEP-0030](https://xmpp.org/extensions/xep-0030.html) — 2.5.0 — partial
+
+Disco info/items requests, item publication, identities, features, extended forms and capability-node info responses. No reusable responder for disco#items (including an empty result).
+
+**Evidence / follow-up:** xmpp_discoinfotask.cpp, xmpp_tasks.cpp JT_DiscoItems/JT_DiscoPublish/JT_ServInfo, xmpp_discoitem.cpp, client.cpp. JT_ServInfo replies to disco#info only. Generic DiscoInfoTask caching also ignores explicitly requested node when a cached bare entity result exists; review cache scoping. The application owns the contents of its advertised nodes.
+
+### [XEP-0049](https://xmpp.org/extensions/xep-0049.html) — 1.2 — partial
+
+Private XML storage used for legacy bookmarks and roster group delimiters. Missing public generic get/set task for arbitrary application XML namespaces.
+
+**Evidence / follow-up:** xmpp_bookmarkmanager.cpp private XML task is internal; xmpp_tasks.cpp roster delimiter methods hard-code their payload. Generic Task permits manual IQ construction but does not provide a reusable private storage abstraction. Extract a generic task rather than duplicating these two implementations.
+
+### [XEP-0055](https://xmpp.org/extensions/xep-0055.html) — 1.3 — complete
+
+Legacy search field requests/submission and results, plus extended XData search forms. Caller supplies search criteria and consumes results; multi-valued XData result cells have the generic XEP-0004 limitation.
+
+**Evidence / follow-up:** xmpp_tasks.cpp JT_Search::get/set/take, Form and SearchResult. Both legacy and extended search forms are available. The XData result representation limitation is tracked under XEP-0004.
+
+### [XEP-0066](https://xmpp.org/extensions/xep-0066.html) — 1.6 — partial
+
+Message OOB URLs and descriptions supported; no typed jabber:iq:oob request/response task.
+
+**Evidence / follow-up:** types.cpp Message::urlList and message serialization; tests/message/simsfallback.cpp. The separate IQ interaction has not been implemented in the Iris reusable API. File retrieval and user consent are application policy.
+
+### [XEP-0068](https://xmpp.org/extensions/xep-0068.html) — 1.3.0 — partial
+
+Standardized FORM_TYPE and field-name/value representation. Missing validation of repeated or malformed FORM_TYPE fields before interpreting a form.
+
+**Evidence / follow-up:** xmpp_xdata.cpp setFields/fromXml/toXml, registrarType(), findField(). Parser retains the first value of a hidden FORM_TYPE but does not reject duplicate FORM_TYPE fields or multiple conflicting values. Caller selects the actual registered form schema. This is a library validation gap, not a missing registry of every application field.
+
+### [XEP-0077](https://xmpp.org/extensions/xep-0077.html) — 2.4 — partial
+
+Account registration, legacy and XData form submission, password change, removal and registered flag. No typed registration stream-feature detection or out-of-band registration redirect parsing.
+
+**Evidence / follow-up:** xmpp_tasks.cpp JT_Register/JT_UnRegister support standard operations, legacy key, XData and embedded BoB. JT_Register::take has no jabber:x:oob branch; stream feature parsing in protocol.cpp has no registration feature branch. Generic raw feature/XML handling is not a dedicated registration helper.
+
+### [XEP-0078](https://xmpp.org/extensions/xep-0078.html) — 2.5 — deprecated
+
+Legacy non-SASL authentication retained for compatibility with historical servers; superseded by RFC 6120 SASL.
+
+**Evidence / follow-up:** protocol.cpp legacy jabber:iq:auth flow and stream.cpp authentication. Not recommended for new integrations; no claim of modern authentication security for this obsolete extension.
+
+### [XEP-0092](https://xmpp.org/extensions/xep-0092.html) — 1.1 — complete
+
+Software version queries and replies with application-provided name, version and OS information.
+
+**Evidence / follow-up:** xmpp_tasks.cpp JT_ClientVersion and JT_ServInfo; client.cpp version/name/OS getters and setters. No application UI needed.
+
+### [XEP-0115](https://xmpp.org/extensions/xep-0115.html) — 1.6.0 — partial
+
+Capabilities advertisement, discovery, verification and shared cache implemented. Verification does not fully reject invalid duplicate identities/features or malformed FORM_TYPE; identity language is read/written as lang rather than xml:lang.
+
+**Evidence / follow-up:** xmpp_discoitem.cpp capsHash sorts identities/features/forms, checks duplicate form names and field variables; duplicate identities/features are not explicitly rejected, and XData parsing loses malformed FORM_TYPE cardinality. fromDiscoInfoResult/toDiscoInfoResult use lang rather than xml:lang. xmpp_caps.cpp verifies before registration; client.cpp and xmpp_tasks.cpp implement advertisement and caps-node replies. Observation and deferred discovery are application-controlled and do not make support partial. Fix canonicalization/validation and add official verification-vector tests.
+
+### [XEP-0128](https://xmpp.org/extensions/xep-0128.html) — 1.0.1 — complete
+
+Extended disco info forms can be parsed, generated and accessed by registered FORM_TYPE. Applications provide application-specific form data.
+
+**Evidence / follow-up:** xmpp_discoitem.cpp fromDiscoInfoResult/toDiscoInfoResult, registeredExtension, XData registrarType and form APIs. Generic form limitations tracked under XEP-0004/0068.
+
+### [XEP-0138](https://xmpp.org/extensions/xep-0138.html) — 2.1 — deprecated
+
+Legacy zlib stream-compression negotiation and codec retained; XEP is obsolete and not recommended for new deployments.
+
+**Evidence / follow-up:** xmpp-core/protocol.cpp compression feature/negotiation, stream.cpp, compressionhandler.cpp and zlib compressor/decompressor. Zlib is the mandatory algorithm; optional algorithms not required. Legacy status does not mean removed.
+
+### [XEP-0198](https://xmpp.org/extensions/xep-0198.html) — 1.6.3 — partial
+
+SM v3 enable/ack/resume, queue, replay and resumption location implemented. Incomplete failure recovery: failed resume ignores optional h acknowledgement; enable failure does not explicitly continue without SM. Excessive acknowledgement count is not rejected; SASL2/BIND2 inline SM absent.
+
+**Evidence / follow-up:** xmpp-core/sm.cpp processAcknowledgement drains queue until matching h or empty; no protocol error for excess count. protocol.cpp HandleSM handles enabled/resumed/failed, but failed with resumption only clears ID and emits ESMResumeFailed; failed enable lacks explicit fallback. No max lifetime handling found in enabled branch; review resumption expiry policy. Sections 5–9 of XEP-0198. Inline SM depends on SASL2/BIND2; distinguish it from standalone SM in future work. Add lifecycle/ack-boundary tests before production changes.
+
+### [XEP-0199](https://xmpp.org/extensions/xep-0199.html) — 2.0.1 — partial
+
+Incoming ping responder and advertised support. No reusable outgoing XMPP ping task found; whitespace keepalive and SM acknowledgements are not XEP-0199 pings.
+
+**Evidence / follow-up:** xmpp_tasks.cpp JT_PongServer::take and client.cpp feature advertisement. Repository search for urn:xmpp:ping returned these two production references only. Application can construct an IQ manually; add a reusable request task with result/error handling. Peer selection and ping schedule remain caller-owned.
+
+### [XEP-0202](https://xmpp.org/extensions/xep-0202.html) — 2.0 — complete
+
+Entity Time request and response, UTC and timezone-offset conversion.
+
+**Evidence / follow-up:** xmpp_tasks.cpp JT_EntityTime::get/take and JT_ServInfo::take; client.cpp advertises urn:xmpp:time. Corrects erroneous prior mapping to XEP-0319 (Last User Interaction in Presence).
+
+### [XEP-0203](https://xmpp.org/extensions/xep-0203.html) — 2.0 — partial
+
+Modern delay timestamps in message/presence and forwarding; legacy timestamp compatibility. No complete typed delayed-delivery metadata preserving optional sender and reason.
+
+**Evidence / follow-up:** types.cpp Message timestamp serializer emits stamp only and legacy delay, xmpp_tasks.cpp presence timestamps, xmpp_forwarding.cpp forwarded timestamps. Caller owns display and trust policy; an independent metadata object could preserve from and reason where present. Timestamp use itself is implemented.
+
+### [XEP-0221](https://xmpp.org/extensions/xep-0221.html) — 1.0 — complete
+
+Media element codec, dimensions, alternate URI/MIME representations and media-type matching. BoB helper is available for cid references; decoding and presentation are caller responsibilities.
+
+**Evidence / follow-up:** xmpp_xdata.h/.cpp MediaElement, MediaUri, field XML parser/serializer, checkSupport(); xmpp_bitsofbinary.cpp and related tasks. No GUI or generic multimedia decoder needed. Optional dimensions are stored as QSize; independent dimension presence could be improved.
+
+### [XEP-0232](https://xmpp.org/extensions/xep-0232.html) — 0.3 — complete
+
+Software information data form generated for discovery; remote form accessed through CapsManager and generic XData APIs.
+
+**Evidence / follow-up:** client.cpp discoInfo construction populates software/software_version/os/os_version; xmpp_caps.cpp clientName/clientVersion/osVersion accessors. Generic XData supports other registered fields. Deferred XSF lifecycle is not a library implementation status.
+
+### [XEP-0440](https://xmpp.org/extensions/xep-0440.html) — 1.0.0 — complete
+
+Client reads advertised channel-binding types and intersects them with available TLS provider types; configures SASL binding or removes unusable PLUS mechanisms. QCA/provider support is required.
+
+**Evidence / follow-up:** xmpp-core/protocol.cpp parses SASL CB feature; stream.cpp selects default or common type and passes binding bytes to QCA SASL. Without feature, uses legacy default behavior. TLS/SASL providers supply channel binding; no extra GUI needed. Server-side feature advertisement is outside client role.
+
+### Corrected inventory mappings
+
+- XEP-0319 (Last User Interaction in Presence) was erroneously listed as Entity Time. No typed `urn:xmpp:idle:1` support found in the inspected source/search; removed the incorrect DOAP claim. Entity Time is XEP-0202 and is now listed. Revisit idle presence during the presence/MUC audit if other evidence is found.
+- XEP-0068 was absent despite existing FORM_TYPE support. Added as partial.
+- XEP-0453 0.1.2 confirms the allowed status vocabulary; there is no generic `unsupported` status. Unimplemented XEPs without a maintainer decision about planned/wontfix belong in this audit rather than invented DOAP statuses.
+
 ## Remaining passes
 
-- Core streams, discovery/capabilities, authentication, legacy transports, registration and forms.
+- Remaining core/legacy extensions, authentication profiles, CAPTCHA, link-local transport and auxiliary extensions not covered in pass 2.
 - PubSub/PEP, MAM and RSM, bookmarks, MUC, presence, vCard and synchronization.
 - Encryption, OMEMO (review current and historical revisions separately), SCE, hashing, EME and JET.
 - Jingle session negotiation, ICE, DTLS, RTP, SCTP, IBB/S5B, publication, file transfer, and auxiliary data models.
