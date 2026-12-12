@@ -75,7 +75,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0045.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">MUC presence, membership, invitations and room handling; application handles room administration and presentation.</xmpp:note>
+        <xmpp:version>1.35.6</xmpp:version>
+        <xmpp:note xml:lang="en">Room discovery, join/leave, password/history requests, nickname/status changes, presence reconciliation, mediated invitations and declines, role/affiliation/status metadata and encrypted echo handling. Missing generic room administration/owner IQ tasks (configuration, role/affiliation management and destruction), and direct-invitation fields tracked under XEP-0249.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -89,7 +90,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0048.html"/>
         <xmpp:status>deprecated</xmpp:status>
-        <xmpp:note xml:lang="en">Legacy storage:bookmarks support through BookmarksManager; native bookmarks preferred.</xmpp:note>
+        <xmpp:version>1.2</xmpp:version>
+        <xmpp:note xml:lang="en">Legacy Private XML conference and URL bookmarks, including password, nickname and autojoin. Historical whole-list PEP storage:bookmarks profile is not managed by BookmarksManager; native bookmarks preferred.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -103,8 +105,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0054.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">vcard-temp read/write and data model; application controls profile and avatar policy.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.3.0</xmpp:version>
+        <xmpp:note xml:lang="en">vcard-temp value model and get/set IQ tasks for own/contact/service vCards; legacy conversion to/from vCard4. Application decides caching, profile publication and presentation.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -119,14 +122,16 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0059.html"/>
         <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang="en">Client-side result set paging via SubsetsClientManager and MAM.</xmpp:note>
+        <xmpp:version>1.0</xmpp:version>
+        <xmpp:note xml:lang="en">Generic RSM client helper for count-only, first/last, forward/backward and indexed paging; result count and first/last cursor handling. Integrated with disco items and MAM.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0060.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Client-side item retrieval, publishing, retraction, node creation/configuration and event handling; not the entire PubSub service.</xmpp:note>
+        <xmpp:version>1.30.0</xmpp:version>
+        <xmpp:note xml:lang="en">Item retrieval, publish with options, retract, node creation/configuration and notifications. Missing reusable subscribe/unsubscribe, subscription/affiliation listing and management, node deletion/purge and authorization workflows, generic RSM item paging and typed publisher metadata.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -253,7 +258,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0153.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">vCard avatar hash presence fields; application owns avatar caching and fetching.</xmpp:note>
+        <xmpp:version>1.1.1</xmpp:version>
+        <xmpp:note xml:lang="en">vCard photo retrieval and SHA-1 hash helpers, presence hash/no-avatar indication. Cannot distinguish an absent update extension from the empty update extension (hash unknown/not ready); no explicit reset-only presence API.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -266,8 +272,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0163.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">PEP publication and event support via PubSub, including OMEMO and bookmarks; application-specific nodes not universally implemented.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.2.2</xmpp:version>
+        <xmpp:note xml:lang="en">PEP publication, retrieval and event delivery via generic PubSubManager, discovery of PEP services, caps-based notification interests via application-provided features. No server-side PEP service claimed.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -287,8 +294,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0172.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">User nickname elements in message/presence; application handles publication/presentation.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.1</xmpp:version>
+        <xmpp:note xml:lang="en">Nickname fields in messages and presence subscription requests; application owns nickname choice and presentation.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -369,6 +377,14 @@
     </implements>
     <implements>
       <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0223.html"/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.1.1</xmpp:version>
+        <xmpp:note xml:lang="en">Generic publish-options, node configuration, retrieval and event handling support the persistent private storage profile; used with whitelist/persist_items for native bookmarks and displayed synchronization.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0231.html"/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:note xml:lang="en">Bits of Binary payloads, IQ retrieval and serving.</xmpp:note>
@@ -393,7 +409,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0249.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Direct MUC invitation message elements.</xmpp:note>
+        <xmpp:version>1.2</xmpp:version>
+        <xmpp:note xml:lang="en">Direct invitation room JID is parsed and serialized. Optional password, reason, continue and thread attributes have no direct invitation model and are lost.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -413,8 +430,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0280.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Carbons enable/disable, private marker and forwarded message handling.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.1</xmpp:version>
+        <xmpp:note xml:lang="en">Carbons v2 enable/disable, own-account envelope checks, sent/received forwarding, private marker and integration with message/encryption processing. Application chooses whether to enable and merges conversation history.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -427,8 +445,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0292.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">vCard4 XML data model and vCard-temp conversion; application owns PEP profile policy.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.12.2</xmpp:version>
+        <xmpp:note xml:lang="en">vCard4 XML value model, serialization, legacy conversion and generic PEP publication/retrieval/event APIs. Application selects self/contact node, notification interests, access options and local storage. Explicit PubSub subscriptions are not exposed (see XEP-0060).</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -448,8 +467,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0297.html"/>
-        <xmpp:status>complete</xmpp:status>
-        <xmpp:note xml:lang="en">Forwarded message parsing/serialization and dispatch.</xmpp:note>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:version>1.0</xmpp:version>
+        <xmpp:note xml:lang="en">Forwarding codec and dispatch for messages with timestamps; no typed forwarding of IQ or presence stanzas.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -479,7 +499,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0313.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">MAM v2 query, paging, filters and forwarded results; storage/deduplication policy supplied by application.</xmpp:note>
+        <xmpp:version>1.1.3</xmpp:version>
+        <xmpp:note xml:lang="en">MAM v2 archive queries, date/JID/ID bounds, RSM paging, flipped pages, include-groupchat, stable/complete metadata and full-text extension. Missing explicit ids-list queries and archive start/end metadata task; archive query-form discovery not exposed.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -543,8 +564,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0359.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Stable stanza-id and origin-id parsing/serialization; application validates trusted issuers and manages history.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.7.0</xmpp:version>
+        <xmpp:note xml:lang="en">Origin IDs and multiple assigning-entity stanza IDs, per-issuer lookup, invalid/duplicate issuer handling; generic caps/disco and archive provenance expose data needed for trust decisions.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -622,7 +644,8 @@
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0402.html"/>
         <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Native bookmarks item codec, PEP fetch/publish/retract, legacy migration/compatibility selection and synchronization; application advertises notification feature and owns UI.</xmpp:note>
+        <xmpp:version>1.2.0</xmpp:version>
+        <xmpp:note xml:lang="en">Native item codec, opaque extensions, PEP fetch/publish/retract, push reconciliation and Private XML fallback. Native manager requires #compat and publish-options, excluding native-only servers and servers requiring explicit private node configuration; no compat-pep backend selection.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -635,8 +658,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0421.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">MUC occupant ID presence/message fields; authentication depends on room capability and application identity policy.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.0.1</xmpp:version>
+        <xmpp:note xml:lang="en">Presence/message occupant-ID codec, length bound and duplicate-element rejection. Generic room discovery and typed sender/room information permit trust validation; application maps occupants across reconnects and renames.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -650,8 +674,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0425.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Moderated retraction task and incoming metadata; application applies authorized moderation to history.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>0.3.2</xmpp:version>
+        <xmpp:note xml:lang="en">Moderation IQ request/result/error, room-issued stanza-ID validation, action and tombstone metadata including moderator JID/occupant ID/reason/time and correction target via existing Message API. Application verifies room capability, archive provenance and updates history.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -737,8 +762,9 @@
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0490.html"/>
-        <xmpp:status>partial</xmpp:status>
-        <xmpp:note xml:lang="en">Displayed synchronization PEP payload and publish-options helpers; application owns per-conversation read state.</xmpp:note>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.1.0</xmpp:version>
+        <xmpp:note xml:lang="en">PEP displayed-state payload, private node options, issuer and notification-origin validation, retrieval/publication via generic PubSub. Optional server-assisted message composition not exposed as a typed Message helper.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
   </Project>
