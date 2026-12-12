@@ -115,28 +115,9 @@ QString DiscoItem::capsHash(QCryptographicHash::Algorithm algo) const
 
     QMap<QString, XData> forms;
     for (const XData &xd : d->exts) {
-        int formTypes = 0;
-        bool ignore = false;
-        for (const auto &field : xd.fields()) {
-            if (field.var() != QLatin1String("FORM_TYPE"))
-                continue;
-            if (++formTypes > 1)
-                return {};
-            if (field.type() != XData::Field::Field_Hidden) {
-                ignore = true;
-                continue;
-            }
-            const auto values = field.value();
-            if (values.isEmpty()) {
-                ignore = true;
-                continue;
-            }
-            for (const auto &value : values) {
-                if (value != values.first())
-                    return {};
-            }
-        }
-        if (ignore || xd.registrarType().isEmpty()) {
+        if (xd.hasMalformedRegistrarType())
+            return {};
+        if (xd.registrarType().isEmpty()) {
             continue;
         }
         if (forms.contains(xd.registrarType())) {
@@ -149,9 +130,6 @@ QString DiscoItem::capsHash(QCryptographicHash::Algorithm algo) const
         prep << xd.registrarType();
         QMap<QString, QStringList> values;
         for (const XData::Field &f : xd.fields()) {
-            if (f.var() == QLatin1String("FORM_TYPE")) {
-                continue;
-            }
             if (values.contains(f.var())) {
                 return QString(); // ill-formed
             }

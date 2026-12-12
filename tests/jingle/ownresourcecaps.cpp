@@ -20,6 +20,57 @@ static void check(bool condition, const char *message)
     }
 }
 
+static void checkFormType()
+{
+    using namespace XMPP;
+    const auto parse = [](XData &form, const QString &fields) {
+        QDomDocument doc;
+        check(XMLHelper::parseDocument(doc, QStringLiteral("<x xmlns='jabber:x:data' type='result'>")
+                                            + fields + QStringLiteral("</x>")), "Cannot parse data form");
+        form.fromXml(doc.documentElement());
+    };
+    const auto hidden = QStringLiteral("<field var='FORM_TYPE' type='hidden'><value>urn:test:form</value></field>");
+    const auto ordinary = QStringLiteral("<field var='name'><value>test</value></field>");
+    XData form;
+    parse(form, hidden + ordinary);
+    check(form.registrarType() == QStringLiteral("urn:test:form") && form.fields().size() == 1
+              && !form.findField(QStringLiteral("FORM_TYPE")) && form.isValid(),
+          "Parsed FORM_TYPE was not separated from ordinary fields");
+    QDomDocument doc;
+    const auto xml = form.toXml(&doc, false);
+    int formTypes = 0;
+    for (auto field = xml.firstChildElement(QStringLiteral("field")); !field.isNull();
+         field = field.nextSiblingElement(QStringLiteral("field"))) {
+        if (field.attribute(QStringLiteral("var")) == QStringLiteral("FORM_TYPE"))
+            ++formTypes;
+    }
+    check(formTypes == 1, "FORM_TYPE serialized more than once");
+    form.setFields(form.fields());
+    check(form.registrarType() == QStringLiteral("urn:test:form"), "Replacing ordinary fields lost the form type");
+    parse(form, ordinary);
+    check(form.registrarType().isEmpty() && form.isValid(), "Reparsing retained a stale form type");
+
+    XData::Field field;
+    field.setVar(QStringLiteral("FORM_TYPE"));
+    field.setType(XData::Field::Field_Hidden);
+    field.setValue({ QStringLiteral("urn:test:form"), QStringLiteral("urn:test:form") });
+    form.setFields({ field });
+    check(form.fields().isEmpty() && form.registrarType() == QStringLiteral("urn:test:form") && form.isValid(),
+          "Identical FORM_TYPE values were not normalized");
+    field.setValue({ QStringLiteral("a"), QStringLiteral("b") });
+    form.setFields({ field });
+    check(form.fields().isEmpty() && form.registrarType().isEmpty() && form.hasMalformedRegistrarType()
+              && !form.isValid(), "Conflicting programmatic FORM_TYPE was normalized as valid");
+    parse(form, hidden + hidden);
+    check(form.hasMalformedRegistrarType() && !form.isValid(), "Duplicate FORM_TYPE fields were accepted");
+    parse(form, QStringLiteral("<field var='FORM_TYPE' type='text-single'><value>ordinary</value></field>"));
+    check(form.registrarType().isEmpty() && form.fields().size() == 1 && form.isValid(),
+          "Ordinary nonhidden FORM_TYPE was lost");
+    form.setRegistrarType(QStringLiteral("urn:test:explicit"));
+    check(form.fields().isEmpty() && form.registrarType() == QStringLiteral("urn:test:explicit") && form.isValid(),
+          "Explicit form type left a conflicting ordinary field");
+}
+
 static void checkCapsVectors()
 {
     using namespace XMPP;
@@ -63,6 +114,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QCA::Initializer qca;
+    checkFormType();
     checkCapsVectors();
     XMPP::Client     client;
     client.start(QStringLiteral("example.test"), QStringLiteral("owner"), QString(), QStringLiteral("desktop"));
