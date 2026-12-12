@@ -23,10 +23,9 @@
          complete GUI client or XMPP server. Complete means the necessary
          wire codecs, protocol logic and reusable helpers exist; application
          history, policy, UI and media backend ownership are not gaps by
-         themselves. Partial means a missing protocol capability or helper,
-         or an initial classification still awaiting detailed audit.
-         Only audited XEPs carry a specification version. See
-         docs/xep-audit.md for evidence and remaining work. -->
+         themselves. Partial means a missing protocol capability or helper.
+         Versions identify the reviewed reference revision; partial does not
+         assert full conformance. See docs/xep-audit.md for evidence and gaps. -->
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0004.html"/>
@@ -49,6 +48,14 @@
         <xmpp:status>deprecated</xmpp:status>
         <xmpp:version>1.4</xmpp:version>
         <xmpp:note xml:lang="en">Historical offline/delivered/displayed/composing event flags, cancellation and event ID in Message. Application selects notifications and tracks conversation state.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0025.html"/>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:version>1.2</xmpp:version>
+        <xmpp:note xml:lang="en">Historical HTTP polling transport, POST framing, session cookie, key sequence, error handling and AdvancedConnector proxy integration. Superseded by BOSH; no modern BOSH support implied.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -209,6 +216,14 @@
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>2.1</xmpp:version>
         <xmpp:note xml:lang="en">All five chat state wire values and Message getters/setters; disco support can be set by host. Conversation state transitions, timers, notification preference and composing detection belong to the embedding client.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0086.html"/>
+        <xmpp:status>deprecated</xmpp:status>
+        <xmpp:version>1.0</xmpp:version>
+        <xmpp:note xml:lang="en">Legacy numeric stanza-error mapping to XMPP error type/condition and serialization of compatible numeric code alongside modern error fields.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
