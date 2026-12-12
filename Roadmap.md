@@ -29,3 +29,10 @@
 - [x] Psi #1238 CI 48501032086 passes every scenario, including OMEMO 2 HTTPS attachments and clean exit on both peers with the subtree ownership fix; all seven Psi workflows green.
 - [x] Iris CI 48500950398 failed only the final new SFS roundtrip assertion, in normal and sanitizer jobs, not an ASan/UBSan report. Reparse the serialized wire XML with namespace processing before FileSharing construction because File::toMetadataXml creates inherited-namespace text tags; preserve MIME, validity, name and size assertions.
 - [ ] Confirm corrected normal/sanitizer regression and merge only after approval; then update Psi to the final merged gitlink.
+
+## Release-triggered PPA publication
+
+- [x] Dispatch source publication only after successful release packaging/publication, with the exact version and source commit.
+- [ ] Configure the restricted dispatch credential and target repository.
+- [ ] Verify the central publisher before enabling release dispatch.
+- [ ] Verify the first release-triggered upload and binary publication.
