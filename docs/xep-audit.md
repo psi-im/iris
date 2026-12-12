@@ -233,10 +233,135 @@ Client reads advertised channel-binding types and intersects them with available
 - XEP-0068 was absent despite existing FORM_TYPE support. Added as partial.
 - XEP-0453 0.1.2 confirms the allowed status vocabulary; there is no generic `unsupported` status. Unimplemented XEPs without a maintainer decision about planned/wontfix belong in this audit rather than invented DOAP statuses.
 
+## Pass 3 — PubSub/PEP, MUC, archives, bookmarks and profiles
+
+Reference revisions are the published XSF documents linked below, checked 2026-12-12. Version numbers denote the reference revision used for the review; a partial status does not assert complete implementation of that revision.
+
+### [XEP-0045](https://xmpp.org/extensions/xep-0045.html) — 1.35.6 — partial
+
+Room discovery, join/leave, password/history requests, nickname/status changes, presence reconciliation, mediated invitations and declines, role/affiliation/status metadata and encrypted echo handling. Missing generic room administration/owner IQ tasks (configuration, role/affiliation management and destruction), and direct-invitation fields tracked under XEP-0249.
+
+**Evidence / follow-up:** Client::groupChat* and MucManager lifecycle; JT_Presence and JT_PushPresence in xmpp_tasks.cpp; Message/MUCInvite/MUCDecline/MUCItem/MUCDestroy in types.cpp; generic disco and XData APIs. No muc#admin or muc#owner IQ task in inspected Iris client facade/tasks. Application chooses room settings, permissions and presentation; the missing request/response codecs are reusable protocol functionality, not UI. Audit revision 1.35.6; do not confuse service obligations with client requirements.
+
+### [XEP-0048](https://xmpp.org/extensions/xep-0048.html) — 1.2 — deprecated
+
+Legacy Private XML conference and URL bookmarks, including password, nickname and autojoin. Historical whole-list PEP storage:bookmarks profile is not managed by BookmarksManager; native bookmarks preferred.
+
+**Evidence / follow-up:** xmpp_bookmarkmanager.h/.cpp: fetchLegacy/saveLegacy, URL model, native fallback and compatibility. Revision 1.2 documents PEP storage, with Private XML described historically. Preserve this distinction rather than claiming every historical storage backend. The general PubSub API can publish/retrieve payloads but the legacy PEP reconciliation path is absent.
+
+### [XEP-0054](https://xmpp.org/extensions/xep-0054.html) — 1.3.0 — complete
+
+vcard-temp value model and get/set IQ tasks for own/contact/service vCards; legacy conversion to/from vCard4. Application decides caching, profile publication and presentation.
+
+**Evidence / follow-up:** xmpp_vcard.h/.cpp, JT_VCard in xmpp_tasks.cpp, xmpp_vcard4.cpp and tests/message/vcard4.cpp. Broad legacy field model with structured addresses, phone, email, photos, embedded/URI data. No requirement for a GUI or a vCard storage service. This is client-side support, not exhaustive preservation of arbitrary vendor extensions.
+
+### [XEP-0059](https://xmpp.org/extensions/xep-0059.html) — 1.0 — complete
+
+Generic RSM client helper for count-only, first/last, forward/backward and indexed paging; result count and first/last cursor handling. Integrated with disco items and MAM.
+
+**Evidence / follow-up:** xmpp_subsets.h/.cpp SubsetsClientManager::getCount/getFirst/getLast/getNext/getPrevious/getByIndex and makeQueryElement/updateFromElement; JT_DiscoItems and MAMTask. Remote service determines ordering and count precision. No independent server-side RSM required. Optional result metadata is handled internally; consider exposing index/cursors directly to callers as an API improvement.
+
+### [XEP-0060](https://xmpp.org/extensions/xep-0060.html) — 1.30.0 — partial
+
+Item retrieval, publish with options, retract, node creation/configuration and notifications. Missing reusable subscribe/unsubscribe, subscription/affiliation listing and management, node deletion/purge and authorization workflows, generic RSM item paging and typed publisher metadata.
+
+**Evidence / follow-up:** xmpp_pubsub.h/.cpp lists PubSubItemsTask, PublishTask, RetractTask, CreateTask, ConfigureTask, NodeConfigTask. PubSubItem retains ID and payload only; PubSubEvent preserves raw event XML, including subscription/configuration/collection forms. Generic disco supports discovering nodes. Do not require server-side PubSub implementation. Distinguish optional service features from client-side APIs that are not available. Add operations when consumers need them, sharing the existing Task and XData infrastructure.
+
+### [XEP-0153](https://xmpp.org/extensions/xep-0153.html) — 1.1.1 — partial
+
+vCard photo retrieval and SHA-1 hash helpers, presence hash/no-avatar indication. Cannot distinguish an absent update extension from the empty update extension (hash unknown/not ready); no explicit reset-only presence API.
+
+**Evidence / follow-up:** JT_Presence::pres and JT_PushPresence in xmpp_tasks.cpp, Status::photoHash in types.cpp, JT_VCard and Hash. Outgoing optional hash produces an update with photo; nullopt omits the extension. Incoming empty x without photo and absent x both leave the optional unset. XEP distinguishes these states for multi-resource synchronization. Caller owns cache and image restrictions; adding a tri-state announcement model would cover the missing wire state.
+
+### [XEP-0163](https://xmpp.org/extensions/xep-0163.html) — 1.2.2 — complete
+
+PEP publication, retrieval and event delivery via generic PubSubManager, discovery of PEP services, caps-based notification interests via application-provided features. No server-side PEP service claimed.
+
+**Evidence / follow-up:** xmpp_pubsub.h/.cpp, xmpp_caps.cpp, Client::setFeatures and disco generation, server feature detection used in BookmarksManager and OMEMO. PEP uses existing PubSub operations and presence-driven implicit subscriptions; explicit PubSub subscription helpers are separately missing under XEP-0060. Application selects nodes and maintains their local state.
+
+### [XEP-0172](https://xmpp.org/extensions/xep-0172.html) — 1.1 — complete
+
+Nickname fields in messages and presence subscription requests; application owns nickname choice and presentation.
+
+**Evidence / follow-up:** Message nick codec in types.cpp; JT_Presence::sub and subscription presence parser in xmpp_tasks.cpp. Generic PubSub supports historical PEP use if desired; no dedicated UI or nickname registry required.
+
+### [XEP-0223](https://xmpp.org/extensions/xep-0223.html) — 1.1.1 — complete
+
+Generic publish-options, node configuration, retrieval and event handling support the persistent private storage profile; used with whitelist/persist_items for native bookmarks and displayed synchronization.
+
+**Evidence / follow-up:** xmpp_pubsub.h/.cpp supports arbitrary publish options, configuration and items; NativeBookmark::privatePublishOptions and MessageDisplayedSync::publishOptions provide concrete profiles. Callers check publish-options support and choose private node/payload. This is an informational profile of existing operations, not a new wire protocol.
+
+### [XEP-0249](https://xmpp.org/extensions/xep-0249.html) — 1.2 — partial
+
+Direct invitation room JID is parsed and serialized. Optional password, reason, continue and thread attributes have no direct invitation model and are lost.
+
+**Evidence / follow-up:** types.cpp Message::invite stores only the jid attribute of jabber:x:conference in both directions. Mediated MUCInvite/mucPassword are separate representations and do not cover these direct invitation attributes. Add a typed direct invitation model; acceptance/decline and joining remain caller policy.
+
+### [XEP-0280](https://xmpp.org/extensions/xep-0280.html) — 1.0.1 — complete
+
+Carbons v2 enable/disable, own-account envelope checks, sent/received forwarding, private marker and integration with message/encryption processing. Application chooses whether to enable and merges conversation history.
+
+**Evidence / follow-up:** xmpp_carbons.cpp CarbonsManager, JT_MessageCarbons, isOwnCarbon and forwardedMessage; types.cpp private marker; xmpp_forwarding.cpp nested processing; tests/message/carbons.cpp. Supports the required client role; server eligibility rules remain server-owned. Reconnect policy and local duplicate suppression belong to embedding client.
+
+### [XEP-0292](https://xmpp.org/extensions/xep-0292.html) — 0.12.2 — complete
+
+vCard4 XML value model, serialization, legacy conversion and generic PEP publication/retrieval/event APIs. Application selects self/contact node, notification interests, access options and local storage. Explicit PubSub subscriptions are not exposed (see XEP-0060).
+
+**Evidence / follow-up:** xmpp_vcard4.h/.cpp implements RFC6350/6351 data model, legacy conversion and XML; generic PubSubManager::items/publish and eventReceived plus Client::setFeatures permit self and contact vCard workflows and implicit notifications. Explicit subscription is an alternative, not necessary to perform required workflows. Scope is XMPP protocol use, not claim of exhaustive RFC6350 property/parameter conformance. No dedicated vCard4 manager required by this criterion.
+
+### [XEP-0297](https://xmpp.org/extensions/xep-0297.html) — 1.0 — partial
+
+Forwarding codec and dispatch for messages with timestamps; no typed forwarding of IQ or presence stanzas.
+
+**Evidence / follow-up:** xmpp_forwarding.h/.cpp Forwarding stores Message and QDateTime, fromXml only handles message/delay, toXml uses Message::toStanza. XEP schema allows all three stanza kinds. Generic Stanza is available but no generic forwarded-stanza representation; delay sender/reason limitations tracked under XEP-0203.
+
+### [XEP-0313](https://xmpp.org/extensions/xep-0313.html) — 1.1.3 — partial
+
+MAM v2 archive queries, date/JID/ID bounds, RSM paging, flipped pages, include-groupchat, stable/complete metadata and full-text extension. Missing explicit ids-list queries and archive start/end metadata task; archive query-form discovery not exposed.
+
+**Evidence / follow-up:** xmpp_mamtask.h/.cpp MAMTask::get/getAtIndex/getBeforePage/getAfterPage, archive feature gating, resultReceived, stable/complete handling, xmpp_mammanager.cpp. before-id/after-id and RSM cursor filters are not equivalent to ids selection. XEP-0313 section 7 includes ids and metadata in extended support. Preferences belong to XEP-0441, not this revision; no deficiency assigned here for preferences. Storage, merging and local history remain application concerns.
+
+### [XEP-0359](https://xmpp.org/extensions/xep-0359.html) — 0.7.0 — complete
+
+Origin IDs and multiple assigning-entity stanza IDs, per-issuer lookup, invalid/duplicate issuer handling; generic caps/disco and archive provenance expose data needed for trust decisions.
+
+**Evidence / follow-up:** types.cpp Message::setOriginId, addStanzaId, stanzaId(by), toStanza/fromStanza; tests/message/stanzaids.cpp; MAM and MUC paths. Origin ID stays distinct from envelope ID. Application must not trust IDs merely because parsed, and must validate issuer capabilities and conversation provenance. Library can generate IDs via existing stanza utilities; history key selection is caller-owned.
+
+### [XEP-0402](https://xmpp.org/extensions/xep-0402.html) — 1.2.0 — partial
+
+Native item codec, opaque extensions, PEP fetch/publish/retract, push reconciliation and Private XML fallback. Native manager requires #compat and publish-options, excluding native-only servers and servers requiring explicit private node configuration; no compat-pep backend selection.
+
+**Evidence / follow-up:** xmpp_bookmarks.cpp NativeBookmark codec/options; xmpp_bookmarkmanager.cpp nativeCandidate() requires server hasPEP, account #compat and publish-options. XEP-0402 sections 5.3/6 make #compat an optional server unification feature, not a prerequisite to native bookmarks. Section 8 permits configuring the node before use when publish-options is absent. Generic PubSub config APIs already exist. Preserve deliberate legacy migration safety; document current restricted manager and consider explicit native-only policy rather than blindly changing fallback. Autojoin/UI are not gaps.
+
+### [XEP-0421](https://xmpp.org/extensions/xep-0421.html) — 1.0.1 — complete
+
+Presence/message occupant-ID codec, length bound and duplicate-element rejection. Generic room discovery and typed sender/room information permit trust validation; application maps occupants across reconnects and renames.
+
+**Evidence / follow-up:** types.cpp Message/Status::occupantId, xmpp_tasks.cpp JT_PushPresence, tests/message/occupantids.cpp. IDs from wire remain untrusted until room support and origin are verified; the application owns history/identity mapping. No server-side ID generation required.
+
+### [XEP-0425](https://xmpp.org/extensions/xep-0425.html) — 0.3.2 — complete
+
+Moderation IQ request/result/error, room-issued stanza-ID validation, action and tombstone metadata including moderator JID/occupant ID/reason/time and correction target via existing Message API. Application verifies room capability, archive provenance and updates history.
+
+**Evidence / follow-up:** xmpp_moderation.cpp ModeratedRetractionTask and types.cpp moderatedRetraction parsing, bare-room check for live actions, tombstone path and Message::replaceId. Revision 0.3.1 preserves correction references in tombstones, already available via independent XEP-0308 parser; 0.3.2 schema fix does not require new client fields. tests/message/moderation.cpp and moderationmetadata.cpp are existing coverage. Server-side tombstone creation not required.
+
+### [XEP-0490](https://xmpp.org/extensions/xep-0490.html) — 1.1.0 — complete
+
+PEP displayed-state payload, private node options, issuer and notification-origin validation, retrieval/publication via generic PubSub. Optional server-assisted message composition not exposed as a typed Message helper.
+
+**Evidence / follow-up:** xmpp_mds.h/.cpp MessageDisplayedSync::payload/parseItem/publishOptions/isOwnNotification; PubSubManager::items/publish; tests/message/mds.cpp. XEP-0490 1.1.0 section 4.5 server-assisted update is optional. Existing payload can be used in a custom stanza, but no dedicated typed Message integration. Client owns monotonic cursor and MAM catch-up; no server-side persistence required.
+
+### Additional inventory findings
+
+- XEP-0223 is implemented as a profile of generic PubSub operations; add to DOAP rather than treating it as missing just because it has no dedicated class.
+- XEP-0441 0.2.0 (MAM Preferences) is separate from XEP-0313. No typed preferences API in MAMTask; do not claim support based on MAM alone.
+- Optional server-assisted XEP-0490 is an improvement, not a reason to mark baseline PEP synchronization partial.
+- The current native bookmarks compatibility gate is an intentional safety policy for existing legacy data; revisit with an explicit migration design before altering production behavior.
+
 ## Remaining passes
 
 - Remaining core/legacy extensions, authentication profiles, CAPTCHA, link-local transport and auxiliary extensions not covered in pass 2.
-- PubSub/PEP, MAM and RSM, bookmarks, MUC, presence, vCard and synchronization.
+- Remaining auxiliary presence/message extensions and protocol inventory omissions.
 - Encryption, OMEMO (review current and historical revisions separately), SCE, hashing, EME and JET.
 - Jingle session negotiation, ICE, DTLS, RTP, SCTP, IBB/S5B, publication, file transfer, and auxiliary data models.
 - Check for omitted protocol implementations, including helpers in shared sources; check for duplicate or incorrect XEP mappings.
