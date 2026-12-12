@@ -2,6 +2,11 @@ name: Jingle test selection
 
 on:
   workflow_call:
+    inputs:
+      include-protocol:
+        description: Also run for generic XMPP stanza integration changes
+        type: boolean
+        default: false
     outputs:
       run:
         description: Whether the caller should run its Jingle tests
@@ -25,6 +30,8 @@ jobs:
       - name: Select Jingle test runs
         id: select
         shell: bash
+        env:
+          INCLUDE_PROTOCOL: ${{ inputs.include-protocol }}
         run: |
           python3 - <<'PYTHON'
           import json
@@ -55,8 +62,14 @@ jobs:
                       files = git('show', '--pretty=format:', '--name-only', '-z', head)
                   else:
                       files = git('diff', '--name-only', '-z', event['before'], head)
-                  run = any('jingle' in path.lower() for path in files.split('\0') if path)
-                  print(f'Changed path contains jingle: {run}')
+                  paths = [path for path in files.split('\0') if path]
+                  run = any('jingle' in path.lower() for path in paths)
+                  if os.environ.get('INCLUDE_PROTOCOL') == 'true':
+                      run = run or any(path.startswith(('src/xmpp/', 'tests/integration/stanza-prosody/',
+                                                        'tests/integration/prosody-common/'))
+                                       or path in ('CMakeLists.txt', 'dependencies.lock.json',
+                                                   '.github/workflows/jingle-filter.yml') for path in paths)
+                  print(f'Changed paths require integration tests: {run}')
 
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as handle:
               handle.write(f'run={str(run).lower()}\n')
