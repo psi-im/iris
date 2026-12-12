@@ -417,11 +417,136 @@ Generic SCE 1 envelope prepare/restore for message, IQ and presence; all four af
 - OTR, modern OpenPGP for XMPP (XEP-0373/0374), and external application encryption plugins are not implied by the generic encryption method registry or EME markers.
 - This is a functional/API review, not a cryptographic security audit. Prioritize interoperability/regression tests and independently review cryptographic protocol properties before broadening implementation claims.
 
+## Pass 5 — Jingle, media signaling, bytestreams and transports
+
+Reference revisions checked against official XSF HTML documents on 2026-12-12. The source and current design documentation distinguish reusable signaling, network transport and backend media behavior. Missing external capture/codecs are not an Iris defect. A feature being supported locally is not proof of interoperability with every external client. Existing tests were not rerun for this audit.
+
+### [XEP-0047](https://xmpp.org/extensions/xep-0047.html) — 2.0.1 — complete
+
+IQ-based IBB open, bidirectional data, sequence handling, close and manager/connection API. Optional message-based data transport is not implemented.
+
+**Evidence / follow-up:** xmpp_ibb.cpp: IBBConnection, IBBManager, JT_IBB open/data/close, sequence and block-size handling; jingle-ibb.cpp consumes the same connection API. XEP-0047 section 4 recommends IQ and makes message data optional. Incoming message mode is not implemented by the task; ensure unsupported mode is rejected rather than accepted silently. Existing Jingle IBB lifecycle tests are evidence of coverage, not a new test run.
+
+### [XEP-0065](https://xmpp.org/extensions/xep-0065.html) — 1.8.2 — complete
+
+Direct and proxied SOCKS5 bytestream negotiation, proxy discovery/activation tasks, TCP streams and optional UDP datagrams.
+
+**Evidence / follow-up:** s5b.cpp S5BConnection, S5BManager, JT_S5B and proxy connector; modes Stream/Datagram, proxy activation and incoming/outgoing connections. The client can choose proxy configuration and bind addresses. Operating a third-party public proxy service is outside Iris scope. Verify external interoperability separately.
+
+### [XEP-0166](https://xmpp.org/extensions/xep-0166.html) — 1.1.2 — partial
+
+Generic Jingle session and content state machines, application/transport registry, session/content/transport negotiation, error and tie-break handling. Generic security-info action dispatch is not implemented.
+
+**Evidence / follow-up:** jingle-session.cpp handles SessionInitiate/Accept/Terminate/Info, ContentAdd/Accept/Modify/Reject/Remove, DescriptionInfo and TransportInfo/Replace/Accept/Reject, with staged updates, per-content identity and tie-break transactions. The Action::SecurityInfo branch breaks without dispatch; docs/jingle.md also notes populateOutgoing hook is not invoked by core. XEP-0166 defines security-info as an extensibility action; current DTLS/JET profiles carry their security signaling elsewhere, so their support does not prove generic security-info support. Host chooses recipient, consent and providers.
+
+### [XEP-0167](https://xmpp.org/extensions/xep-0167.html) — 1.2.3 — partial
+
+RTP audio/video descriptions, initial offer/answer, payload negotiation, direction changes, advisory description-info, session-info notifications and packet/media-provider interfaces. No complete dynamic codec/track renegotiation or generic SDES-SRTP negotiation; active RTP transport replacement is restricted.
+
+**Evidence / follow-up:** jingle-rtp-description.h/.cpp, jingle-rtp-negotiation.cpp, jingle-rtp.cpp, jingle-rtp-info.*, jingle-rtp-directions.*, docs/jingle-rtp-design.md. Pad handles ringing/active/hold/unhold/mute/unmute; incoming direction updates use negotiated senders. Backend supplies codec/device and RTP/SRTP behavior, including RFC4733 DTMF if supported; that alone does not make Iris partial. However, description-info is advisory and cannot fully renegotiate codecs; the current secure packet path requires authenticated RTP mux and does not expose a general SDES crypto offer/answer API. XEP-0167 sections 7–9. RTP replacement is explicitly disabled from Connecting onward. Separate missing signaling from backend capabilities.
+
+### [XEP-0176](https://xmpp.org/extensions/xep-0176.html) — 1.1.1 — partial
+
+Standard ice-udp:1 wire codec and shared ICE agent for UDP candidates, STUN/TURN connectivity, nomination and transport-info updates. Full active-session ICE restart/recovery is not established; active RTP replacement is restricted.
+
+**Evidence / follow-up:** jingle-ice-udp.h/.cpp UdpTransportCodec, conversion to internal ice:0, jingle-ice.cpp and existing ICE agent. Candidate and remote-candidate fields, credentials, generation and transport-info are represented. XEP-0176 section 5.9 describes restart with new generation and credentials. docs/jingle-rtp-design.md explicitly restricts active RTP transport replacement and group restart; no complete independent in-place ICE restart workflow was established in inspected code. Avoid equating a new transport generation with in-place restart. Raw UDP fallback is a separate XEP-0177 and not required for baseline support.
+
+### [XEP-0215](https://xmpp.org/extensions/xep-0215.html) — 1.0.0 — partial
+
+Extdisco v2 service and credential queries, type filtering, service cache and push parsing. Missing push IQ acknowledgement and reliable service-origin scoping; credential results without optional port are rejected; expiry parser does not preserve full timezone/precision.
+
+**Evidence / follow-up:** xmpp_externalservicediscovery.cpp JT_ExternalServiceDiscovery, JT_PushExternalService, ExternalService::parse, manager services(). Push task emits received and returns true without sending IQ-result, does not check sender and accumulates services_ between pushes. Section 3.2 requires acknowledging the IQ. Section 3.3 allows credentials service identification without port; parse checks portReq.isEmpty before its credentials-specific branch. expiresOpt.left(19) discards offset and fractional information; review date/time handling against XEP-0082. These are library protocol issues, not STUN/TURN deployment problems. Service origin and expiry regressions should be tested.
+
+### [XEP-0234](https://xmpp.org/extensions/xep-0234.html) — 0.19.1 — complete
+
+File-transfer:5 offer/request, multiple contents, ranged transfers, file metadata, checksum negotiation/verification, receipt and completion/abort lifecycle; registered transports include IBB and S5B. Application supplies QIODevice and storage/consent policy.
+
+**Evidence / follow-up:** jingle-ft.cpp FileTransfer::Application, deviceRequested, range and checksum/received handling; jingle-file.h/.cpp File and Range; jingle-session.cpp content-add; docs/jingle-e2e.md known-length JET ranges. Unknown-length or encrypted stream restrictions depend on the chosen transport/security profile. Resume orchestration and local file naming are host-owned. Checksum and receipt handling is native, not delegated to UI. Existing file lifecycle tests cover local behavior.
+
+### [XEP-0260](https://xmpp.org/extensions/xep-0260.html) — 1.0.3 — complete
+
+Jingle S5B candidate exchange, direct/proxy connection selection, priority tie-break, candidate-used/error, proxy activation/error and TCP/UDP transport modes; replacement handled through generic Jingle lifecycle.
+
+**Evidence / follow-up:** jingle-s5b.cpp PreparedS5bUpdate, onBothSidesFinished, makeKey, proxy activation and mode handling; jingle-session.cpp transport replacement; tests/jingle S5B negotiation/lifecycle. Client chooses network candidates and proxy policy. No public proxy server claim.
+
+### [XEP-0261](https://xmpp.org/extensions/xep-0261.html) — 1.0 — complete
+
+Jingle IBB sid/block-size negotiation, manager-scoped connections and incoming stream routing, multiple sessions, IQ-based data and close lifecycle.
+
+**Evidence / follow-up:** jingle-ibb.cpp transport prepared updates, per-peer/sid connection registry, underlying xmpp_ibb.cpp and client.cpp ibb_incomingReady; existing tests/jingle/ibblifecycle.cpp. XEP-0261 reuses XEP-0047. Optional message-based data not supported (XEP-0047 note), but IQ is the baseline.
+
+### [XEP-0284](https://xmpp.org/extensions/xep-0284.html) — 0.1.4 — partial
+
+One-to-one shared XML editing with Jingle host negotiation, document snapshots, record edits, ordering/conflict resolution and permissions. Multi-party session joining/host coordination is not implemented.
+
+**Evidence / follow-up:** jingle-sxe.cpp SXE::Transport and Application, Document API, state-offer and document-begin/end snapshot handling; docs/jingle.md and docs/jingle-sxe.md describe the one-to-one limit. XEP-0284 defines multi-endpoint collaboration; generalized session membership/host coordination is missing at the library boundary. SVG whiteboard rendering belongs to the host; the SVG Jingle description and OMEMO transport protection are extension profiles, not claims of standard XEP-0284 features.
+
+### [XEP-0293](https://xmpp.org/extensions/xep-0293.html) — 1.0.2 — complete
+
+Description-level and payload-level RTCP feedback and trr-int codec, parameter preservation, offer/answer subset validation including default trr-int=0. Media provider implements the negotiated feedback behavior.
+
+**Evidence / follow-up:** jingle-rtp-description.h/.cpp Feedback and feedbackTrrInt, jingle-rtp-negotiation.cpp feedbackSubset and feedbackCompatible. Includes the responder case that removes specific feedback but retains AVPF with trr-int=0. Provider must advertise and implement supported feedback; no claim every RTP feedback mechanism is implemented by Iris. See XEP-0293 sections 3–4.
+
+### [XEP-0294](https://xmpp.org/extensions/xep-0294.html) — 1.1.2 — complete
+
+RTP header extension ID/URI, senders and parameters codec, RFC8285 ID ranges and offer/answer compatibility validation. Packet extension processing belongs to the registered media provider.
+
+**Evidence / follow-up:** jingle-rtp-description.h/.cpp HeaderExtension and validHeaderExtensionId, extmapAllowMixed; jingle-rtp-negotiation.cpp headerExtensionsCompatible, compatibleSenders. The negotiated description is passed to the media endpoint. XEP-0294 sections 3–4 concern signaling; external support for individual extension URIs is not itself a library gap.
+
+### [XEP-0320](https://xmpp.org/extensions/xep-0320.html) — 1.0.0 — complete
+
+DTLS fingerprint and setup role negotiation, certificate fingerprint verification, authenticated DTLS association and SRTP key export/packet-provider bridge. QCA and external media backend supply TLS and SRTP primitives.
+
+**Evidence / follow-up:** jingle-ice.cpp DTLS fingerprint negotiation and runtime gates, jingle-rtp-srtp.* and MediaSession secure association/packet interfaces in jingle-rtp.h; docs/jingle-rtp-design.md and docs/jingle-e2e.md. No plaintext fallback for packet-capable RTP, provider owns SRTP/SRTCP processing. XEP-0320 is DTLS-SRTP signaling, not a requirement to implement a second SRTP cipher in Iris. OMEMO-authenticated fingerprints are a separate local/interoperability extension. Active-call rekey/replacement limitations tracked with ICE/RTP; no external-peer certification.
+
+### [XEP-0338](https://xmpp.org/extensions/xep-0338.html) — 1.1.1 — complete
+
+Grouping XML and initial BUNDLE negotiation, active-session content-add/content-accept with complete proposed/accepted membership and transactional rejection/rollback. No arbitrary regrouping of already accepted content or coordinated active-call association restart.
+
+**Evidence / follow-up:** jingle-session.cpp group snapshots, outgoing/incoming group-extension transactions, tie-break and removal reconciliation; ICE::Pad shared association machinery; docs/jingle.md describes complete membership, rejected additions and stale answer handling. XEP-0338 1.1.0 (2026-10-03) specifies active additions; 1.1.1 adds schema. Section 2.1 explicitly does not define remapping already-accepted membership. Iris supports the standardized addition exchange; arbitrary regrouping is out of scope, active recovery separate. Some older design prose still describes the now-published extension as a proposal; update that documentation after this audit.
+
+### [XEP-0339](https://xmpp.org/extensions/xep-0339.html) — 1.0.1 — complete
+
+Source-specific SSRC attributes, source parameters and SSRC grouping XML models; negotiated descriptions available to media backend and bundle routing.
+
+**Evidence / follow-up:** jingle-rtp-description.h/.cpp Source, SourceGroup, source/group parser and serializer, duplicate-source validation. XEP-0339 is a signaling mapping, not a dynamic source-add protocol or RTP mixer. Backend supplies source generation and packet behavior.
+
+### [XEP-0343](https://xmpp.org/extensions/xep-0343.html) — 0.3.1 — partial
+
+DTLS/SCTP mapping and in-band WebRTC DataChannel association, reliable ordered channel creation and channel lifecycle. Explicit channel signaling is incomplete: sctpmap streams absent, channel serializer uses the SCTP mapping namespace rather than WebRTC DataChannel namespace, and transport feature selection does not configure requested channel reliability.
+
+**Evidence / follow-up:** jingle-sctp.cpp MapElement::toXml/parse only stores protocol/number; ChannelElement::toXml uses ns() (dtls-sctp:1) whereas parse expects webrtcDcNs(); id required unconditionally and optional reliability limits serialized without presence distinction. jingle-ice.cpp addDataChannel ignores channelFeatures and constructs newDeferredChannel(label), reliable/ordered. Association::newChannel exposes reliability and ordering, so lower-level support exists. XEP-0343 sections 4.2–4.4. Optional explicit signaling need not be used for baseline in-band negotiation, but incomplete channel option handling and namespace mismatch are real gaps in advertised functionality. IRIS_ENABLE_JINGLE_SCTP/usrsctp required.
+
+### [XEP-0353](https://xmpp.org/extensions/xep-0353.html) — 0.8.0 — partial
+
+JMI:0 propose/ringing/proceed/reject/retract/finish codec, typed application description callbacks, reason, tie-break and migration extensions. Missing reusable JMI proposal lifecycle/tie-break coordinator and outgoing message helper enforcing chat/store and response routing.
+
+**Evidence / follow-up:** xmpp_jinglemessage.cpp and types.cpp Message::jingleMessageInitiation, app-manager proposal parser/serializer. All current action elements are represented. XEP-0353 version 0.8.0 (2026-02-19) changes response/finish routing to full JID; Message supports all necessary addressing, and caller must choose recipient. Current Message serializer only appends element; caller must set chat and store explicitly. Generic Message and Carbons/MAM are sufficient for manual composition, but simultaneous proposal resolution and multi-resource lifecycle are reusable protocol state currently left entirely to host. Consent and UI remain host-owned. No claim of a separate automatic manager.
+
+### [XEP-0358](https://xmpp.org/extensions/xep-0358.html) — 0.4 — complete
+
+Jingle publication and metadata codec, XMPP start URI parser/generator, publication manager/provider lifecycle and generic PubSub integration for available sessions.
+
+**Evidence / follow-up:** jingle-pub.cpp JinglePub::fromXml/toXml/startUri/parseStartUri, PublishedSessionProvider and PublicationManager; Message publication fields in types.cpp and file sharing source types. Provider callback supplies application-owned content/session factory; generic publish/retract/items APIs and cached reconciliation support publication workflow. Host controls what to expose, access and lifetime; no need for file-serving UI.
+
+### [XEP-0371](https://xmpp.org/extensions/xep-0371.html) — 0.3.1 — partial
+
+ice:0 transport and UDP candidate negotiation, trickle ICE, DTLS/SCTP integration. ICE-TCP candidate type signaling and connection establishment are not implemented; active-session restart/recovery restrictions remain.
+
+**Evidence / follow-up:** jingle-ice.cpp candidate parser/serializer has explicit TODO tcptype; candidateToElement never emits tcptype. XEP-0371 expands ICE-UDP with TCP candidates and tcptype active/passive/so (section 5.3). UDP-oriented ICE implementation and standard ice-udp adapter do not establish end-to-end ICE-TCP support. Trickle ICE and UDP path are present. Keep ICE-TCP separate from TURN over TCP/TLS, which is a different relay transport property.
+
+### Additional inventory findings
+
+- Do not list ICE-TCP merely because SOCKS5/TURN can use TCP.
+- Standard XEP-0338 1.1.1 includes the active BUNDLE addition exchange developed for Iris; older design docs referring to an unpublished proposal are stale. Unbundling accepted content is not standardized by this revision.
+- Explicit XEP-0343 channel signaling is separate from working DCEP negotiation. Cover the codec and transport feature propagation with focused tests.
+- The extdisco push acknowledgement, origin scoping, per-push state reset and optional credential port are concrete follow-up issues.
+- JMI current wire representation is distinct from the application-level consent policy and from reusable protocol coordination; no generic proposal coordinator claimed.
+
 ## Remaining passes
 
 - Remaining core/legacy extensions, authentication profiles, CAPTCHA, link-local transport and auxiliary extensions not covered in pass 2.
 - Remaining auxiliary presence/message extensions and protocol inventory omissions.
-- Jingle session negotiation, ICE, DTLS, RTP, SCTP, IBB/S5B, publication, file transfer, and auxiliary data models.
 - Check for omitted protocol implementations, including helpers in shared sources; check for duplicate or incorrect XEP mappings.
 - Validate RDF/XML with an RDF parser; compare the final set of versioned entries against this document; verify historical introductions only with commit/tag evidence.
 
