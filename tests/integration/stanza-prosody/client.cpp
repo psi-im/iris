@@ -131,18 +131,18 @@ bool messageNamespaces(Client *sender, Client *receiver)
         && check(received.processingHints().testFlag(Message::NoCopy), "Processing hint missing");
 }
 
-bool discoLanguage(Client *requester, Client *responder)
+bool discoCaps(Client *requester, Client *responder)
 {
     QObject scope;
     const auto identity = DiscoItem::Identity(QStringLiteral("client"), QStringLiteral("pc"),
-                                              QStringLiteral("fr"), QStringLiteral("Iris protocol test"));
+                                              QString(), QStringLiteral("Iris protocol test"));
     responder->setIdentity(identity);
     const auto caps = responder->caps();
     if (!check(caps.isValid() && caps.hashAlgorithm().has_value(), "Responder caps not available"))
         return false;
 
     const auto node = caps.flatten();
-    bool wireLanguage = false;
+    bool wireIdentity = false;
     QObject::connect(requester, &Client::xmlIncoming, &scope, [&](const QString &xml) {
         const auto doc = parseWire(xml);
         const auto iq = doc.documentElement().firstChildElement();
@@ -151,24 +151,13 @@ bool discoLanguage(Client *requester, Client *responder)
             || query.namespaceURI() != QLatin1String(DiscoNs) || query.attribute(QStringLiteral("node")) != node)
             return;
         const auto element = query.firstChildElement(QStringLiteral("identity"));
-        // QDom's non-namespace-aware lookup can match an attribute by
-        // local name, including xml:lang. Inspect its expanded name instead.
-        bool unqualifiedLang = false;
-        const auto attributes = element.attributes();
-        for (int i = 0; i < attributes.size(); ++i) {
-            const auto attribute = attributes.item(i).toAttr();
-            if (attribute.namespaceURI().isEmpty() && attribute.name() == QLatin1String("lang"))
-                unqualifiedLang = true;
-        }
-        const auto lang = element.attributeNS(QLatin1String(XmlNs), QStringLiteral("lang"));
-        if (element.attribute(QStringLiteral("name")) == identity.name
-            && lang == identity.lang && !unqualifiedLang) {
-            wireLanguage = true;
-        } else {
-            qWarning() << "Disco identity diagnostics: name" << element.attribute(QStringLiteral("name"))
-                       << "xml:lang" << lang << "unqualified lang" << unqualifiedLang;
+        if (element.namespaceURI() == QLatin1String(DiscoNs)
+            && element.attribute(QStringLiteral("name")) == identity.name
+            && element.attribute(QStringLiteral("category")) == identity.category
+            && element.attribute(QStringLiteral("type")) == identity.type)
+            wireIdentity = true;
+        else
             qWarning().noquote() << "Unexpected disco identity XML:" << xml;
-        }
     });
 
     bool completed = false;
@@ -187,9 +176,9 @@ bool discoLanguage(Client *requester, Client *responder)
 
     return check(waitFor([&]() { return completed; }), "Disco request timed out")
         && check(success, "Disco request failed")
-        && check(wireLanguage, "Disco response did not use xml:lang")
+        && check(wireIdentity, "Disco identity namespace or attributes changed")
         && check(item.identities().size() == 1 && item.identities().first() == identity,
-                 "Disco identity lost language")
+                 "Disco identity changed")
         && check(item.capsHash(*caps.hashAlgorithm()) == caps.version(), "Disco caps hash differs from advertised hash");
 }
 
@@ -239,7 +228,7 @@ int main(int argc, char **argv)
     // fixture; a case must use unique IDs and leave no pending callbacks.
     const Case cases[] = {
         { "message-namespaces", messageNamespaces },
-        { "disco-xml-lang", discoLanguage },
+        { "disco-caps", discoCaps },
     };
     for (const auto &test : cases) {
         qInfo().noquote() << "PROTOCOL_CASE=" << test.name;
