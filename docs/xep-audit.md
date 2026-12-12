@@ -726,8 +726,25 @@ These are source-search/API findings, not decisions to implement or reject the e
 
 Rechecked all previous 103 reference versions against published XSF HTML or the first revision in the corresponding official `xsf/xeps` XML document. No version discrepancies found. XEP-0025 and XEP-0086 were additionally checked against their published documents. All 105 DOAP entries have a unique sorted XEP identifier, a reference revision, a status, and an English implementation note. The audit headings match the DOAP identifier/version/status tuples.
 
-## Final validation follow-up
+## Audit result and validation
 
-- Validate RDF/XML with an RDF parser; compare the final set of versioned entries against this document; verify historical introductions only with commit/tag evidence.
+The initial functional inventory review is complete: **105 entries, 56 complete, 37 partial, 12 deprecated**.
 
-At completion every DOAP entry must have an audited version (or explicit reason no revision can be established), justified status, and concrete gap note where applicable.
+- Reference revisions checked against official XSF documents; exact identifier/version/status tuples agree between the DOAP and this audit.
+- The final DOAP blob `907946949c56e80bd29240d6dff176f3e61540b8` (54328 bytes) was reconstructed locally and its Git object hash independently matched. ElementTree and RDFLib 7.5.0 parsed the exact XML successfully: 644 RDF triples, 105 unique supported-XEP nodes, one version, status and English note per entry, valid status vocabulary.
+- Historical introduction versions (`xmpp:since`) remain intentionally absent until supported by commit/tag evidence. The version property identifies the reviewed specification revision; partial does not assert complete conformance.
+- This is a static source/API review, not fresh execution of existing tests, formal conformance certification or an independent cryptographic audit. Published PPA series/architectures and installation smoke testing remain unverified due to restricted network access.
+
+## Suggested implementation follow-up
+
+Priorities are provisional and should be confirmed with focused regression tests before changing behavior.
+
+| Batch | Candidate work |
+| --- | --- |
+| Protocol correctness | XEP-0215 extdisco push acknowledgement, origin validation, cache and expiry handling; XEP-0231 BoB digest verification and CID spelling; XEP-0198 stream management error recovery; XEP-0115 capabilities canonicalization and validation. |
+| Small reusable helpers | XEP-0199 outgoing ping; XEP-0049 generic Private XML task; XEP-0249 direct invitation attributes; XEP-0380 EME helper; XEP-0424 ordinary retraction reason and tombstone model. |
+| Broader API coverage | XEP-0004 result tables; XEP-0045 administration and affiliation queries; XEP-0060 PubSub management operations; XEP-0313 MAM ID queries and metadata; XEP-0402 native bookmark selection. |
+| Encryption lifecycle | XEP-0384 signed-prekey rotation and opt-out handling; review alongside affiliation-query support. |
+| Jingle | XEP-0166 security-info dispatch; XEP-0343 SCTP channel signaling; XEP-0353 proposal coordination; ICE recovery and transport capabilities. |
+
+Optional improvements, such as XEP-0363 upload purposes, remain separate from required baseline support. Do not add per-reaction namespace checks merely to broaden validation (maintainer decision for XEP-0444). The audit records evidence and limitations; implementation and regression tests belong in separate changes.
