@@ -38,7 +38,6 @@ public:
     LiveRoster::Iterator      find(const Jid &, bool compareRes = true);
     LiveRoster::ConstIterator find(const Jid &, bool compareRes = true) const;
 
-    void    setGroupsDelimiter(const QString &groupsDelimiter);
     QString groupsDelimiter() const;
 
 private:

@@ -137,7 +137,7 @@ public:
     void                   setNetworkAccessManager(QNetworkAccessManager *qnam);
     QNetworkAccessManager *networkAccessManager() const;
 
-    void           rosterRequest(bool withGroupsDelimiter = true);
+    void           rosterRequest();
     void           sendMessage(Message &);
     EncryptionJob *sendMessageEncrypted(Message &, const QString &methodId, const EncryptionContext &);
     EncryptionJob *sendMessageEncrypted(Message &, EncryptedSession *session);
@@ -218,7 +218,6 @@ signals:
     void activated();
     void disconnected();
     // void authFinished(bool, int, const QString &);
-    void rosterGroupsDelimiterRequestFinished(const QString &);
     void rosterRequestFinished(bool, int, const QString &);
     void rosterItemAdded(const RosterItem &);
     void rosterItemUpdated(const RosterItem &);

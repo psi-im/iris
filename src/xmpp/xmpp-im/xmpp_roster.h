@@ -40,7 +40,6 @@ public:
     Roster::Iterator      find(const Jid &);
     Roster::ConstIterator find(const Jid &) const;
 
-    void    setGroupsDelimiter(const QString &groupsDelimiter);
     QString groupsDelimiter() const;
 
 private:

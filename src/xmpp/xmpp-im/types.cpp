@@ -3144,7 +3144,7 @@ bool RosterItem::fromXml(const QDomElement &item)
 //---------------------------------------------------------------------------
 class Roster::Private {
 public:
-    QString groupsDelimiter;
+    QString groupsDelimiter = QStringLiteral("::");
 };
 
 Roster::Roster() : QList<RosterItem>(), d(new Roster::Private) { }
@@ -3182,8 +3182,6 @@ Roster::ConstIterator Roster::find(const Jid &j) const
 
     return end();
 }
-
-void Roster::setGroupsDelimiter(const QString &groupsDelimiter) { d->groupsDelimiter = groupsDelimiter; }
 
 QString Roster::groupsDelimiter() const { return d->groupsDelimiter; }
 

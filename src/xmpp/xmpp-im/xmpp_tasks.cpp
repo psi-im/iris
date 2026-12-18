@@ -352,7 +352,6 @@ public:
     Private() = default;
 
     Roster             roster;
-    QString            groupsDelimiter;
     QList<QDomElement> itemList;
 };
 
@@ -396,41 +395,6 @@ void JT_Roster::remove(const Jid &jid)
     d->itemList += item;
 }
 
-void JT_Roster::getGroupsDelimiter()
-{
-    type = GetDelimiter;
-    // to = client()->host();
-    iq = createIQ(doc(), "get", to.full(), id());
-
-    QDomElement roster = doc()->createElement("roster");
-    roster.setAttribute("xmlns", "roster:delimiter");
-
-    QDomElement query = doc()->createElement("query");
-    query.setAttribute("xmlns", "jabber:iq:private");
-    query.appendChild(roster);
-
-    iq.appendChild(query);
-}
-
-void JT_Roster::setGroupsDelimiter(const QString &groupsDelimiter)
-{
-    type = SetDelimiter;
-    // to = client()->host();
-    iq = createIQ(doc(), "set", to.full(), id());
-
-    QDomText text = doc()->createTextNode(groupsDelimiter);
-
-    QDomElement roster = doc()->createElement("roster");
-    roster.setAttribute("xmlns", "roster:delimiter");
-    roster.appendChild(text);
-
-    QDomElement query = doc()->createElement("query");
-    query.setAttribute("xmlns", "jabber:iq:private");
-    query.appendChild(roster);
-
-    iq.appendChild(query);
-}
-
 void JT_Roster::onGo()
 {
     if (type == Get)
@@ -443,16 +407,10 @@ void JT_Roster::onGo()
         for (const QDomElement &it : std::as_const(d->itemList))
             query.appendChild(it);
         send(iq);
-    } else if (type == GetDelimiter) {
-        send(iq);
-    } else if (type == SetDelimiter) {
-        send(iq);
     }
 }
 
 const Roster &JT_Roster::roster() const { return d->roster; }
-
-QString JT_Roster::groupsDelimiter() const { return d->groupsDelimiter; }
 
 QString JT_Roster::toString() const
 {
@@ -512,19 +470,6 @@ bool JT_Roster::take(const QDomElement &x)
 
         return true;
     } else if (type == Remove) {
-        setSuccess();
-        return true;
-    } else if (type == GetDelimiter) {
-        if (x.attribute("type") == "result") {
-            QDomElement q         = queryTag(x);
-            QDomElement delimiter = q.firstChild().toElement();
-            d->groupsDelimiter    = delimiter.firstChild().toText().data();
-            setSuccess();
-        } else {
-            setError(x);
-        }
-        return true;
-    } else if (type == SetDelimiter) {
         setSuccess();
         return true;
     }
