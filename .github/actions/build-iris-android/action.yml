@@ -5,9 +5,6 @@ inputs:
   qt-version:
     description: Qt version
     required: true
-  qt-arch:
-    description: Qt Android architecture name
-    required: true
   abi:
     description: Android ABI name used by the QCA SDK
     required: true
@@ -29,28 +26,18 @@ inputs:
     required: false
     default: Release
 
-outputs:
-  ndk-path:
-    description: Installed Android NDK path
-    value: ${{ steps.setup-ndk.outputs.ndk-path }}
-
 runs:
   using: composite
   steps:
-    - name: Set up Android NDK
-      id: setup-ndk
-      uses: nttld/setup-ndk@v1
+    - name: Set up shared Android build environment
+      uses: Ri0n/ci-toolkit/actions/setup-android@a43e14c3febeda4de0c9a9abb78e1ca54f415e72
       with:
+        qt-version: ${{ inputs.qt-version }}
+        qt-modules: ''
+        android-abis: ${{ inputs.abi }}
+        shell-abi: ${{ inputs.abi }}
         ndk-version: ${{ inputs.ndk-version }}
-
-    - name: Install Qt
-      uses: jurplel/install-qt-action@v4
-      with:
-        version: ${{ inputs.qt-version }}
-        host: all_os
-        target: android
-        arch: ${{ inputs.qt-arch }}
-        cache: true
+        accept-sdk-licenses: 'yes'
 
     - name: Install pinned QCA SDK
       uses: ./.github/actions/load-dependencies
@@ -66,13 +53,10 @@ runs:
         test "$(tr -d '\r\n' < qca-sdk/QT-SDK-VERSION.txt)" = "${{ inputs.qt-version }}"
 
     - name: Configure, build and install Iris
-      shell: bash
-      env:
-        ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+      shell: ci-android {0}
       run: |
         qt_cmake=$(find "$QT_ROOT_DIR" -type f -name qt-cmake -print -quit)
         test -n "$qt_cmake"
-        chmod +x "$qt_cmake"
         if [ "${{ inputs.iris-build-type }}" = "static" ]; then
           iris_build_args=("-DBUILD_SHARED_LIBS=OFF" "-DIRIS_POSITION_INDEPENDENT_CODE=ON")
         else

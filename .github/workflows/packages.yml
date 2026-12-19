@@ -263,7 +263,6 @@ jobs:
         uses: ./packaging-workflow/.github/actions/build-iris-android
         with:
           qt-version: ${{ env.ANDROID_QT_VERSION }}
-          qt-arch: ${{ matrix.qt_arch }}
           abi: ${{ matrix.abi }}
           ndk-version: ${{ env.ANDROID_NDK_VERSION }}
           android-api: ${{ env.ANDROID_API }}
@@ -285,9 +284,7 @@ jobs:
           fi
 
       - name: Extract Android debug symbols and strip SDK
-        shell: bash
-        env:
-          ANDROID_NDK_ROOT: ${{ steps.build-iris.outputs.ndk-path }}
+        shell: ci-android {0}
         run: |
           set -euo pipefail
           toolchain_bin="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -314,9 +311,7 @@ jobs:
           test -n "$(find symbols -type f -name '*.debug' -print -quit)"
 
       - name: Compile installed CMake consumer
-        shell: bash
-        env:
-          ANDROID_NDK_ROOT: ${{ steps.build-iris.outputs.ndk-path }}
+        shell: ci-android {0}
         run: |
           mkdir consumer
           cat > consumer/CMakeLists.txt <<'CMAKE'
