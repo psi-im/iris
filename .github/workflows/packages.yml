@@ -165,9 +165,9 @@ jobs:
         include:
           - os: windows-latest
             platform: windows-x64
-          - os: macos-15
+          - os: ubuntu-24.04
             platform: macos-arm64
-          - os: macos-15-intel
+          - os: ubuntu-24.04
             platform: macos-x86_64
     runs-on: ${{ matrix.os }}
     steps:
@@ -175,6 +175,7 @@ jobs:
         with:
           ref: ${{ needs.version.outputs.source_sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Materialize package version
         shell: bash
@@ -186,6 +187,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: packaging-workflow
+          persist-credentials: false
 
       - name: Stage shared dependency installer from workflow revision
         shell: bash
