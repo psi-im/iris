@@ -837,6 +837,13 @@ void VCard::fromVCardTemp(const XMPP::VCard &tempVCard)
         setBday(tempVCard.bdayStr());
     }
 
+    const QString gender = tempVCard.gender();
+    if (gender.startsWith(QLatin1Char('M'), Qt::CaseInsensitive)) {
+        setGender(Gender::Male);
+    } else if (gender.startsWith(QLatin1Char('F'), Qt::CaseInsensitive)) {
+        setGender(Gender::Female);
+    }
+
     // Addresses
     PAddresses addresses;
     for (const auto &addr : tempVCard.addressList()) {
@@ -1021,6 +1028,13 @@ XMPP::VCard VCard::toVCardTemp() const
         } else {
             tempVCard.setBdayStr(d->bday);
         }
+    }
+
+    // Gender
+    if (d->gender == Gender::Male) {
+        tempVCard.setGender(QLatin1String("Male"));
+    } else if (d->gender == Gender::Female) {
+        tempVCard.setGender(QLatin1String("Female"));
     }
 
     // Email
