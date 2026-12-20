@@ -21,6 +21,59 @@ static void check(bool condition, const char *message)
     }
 }
 
+static void checkFeatureInterning()
+{
+    using namespace XMPP;
+    const auto firstName = QString::fromUtf8("urn:iris:test:interned-feature");
+    const auto secondName = QString::fromUtf8("urn:iris:test:interned-feature");
+    const auto extra = QStringLiteral("urn:iris:test:interned-extra");
+    const auto missing = QStringLiteral("urn:iris:test:interned-missing");
+    check(!Features::registeredFeatures().contains(firstName), "Unexpected registry entry before test");
+    {
+        Features first(firstName);
+        Features second(QStringList { secondName, secondName });
+        check(first == second && second.list().size() == 1, "Features did not deduplicate equivalent strings");
+        const auto firstList = first.list();
+        const auto secondList = second.list();
+        check(firstList.first().constData() == secondList.first().constData(),
+              "Independently allocated namespaces were not shared");
+        check(!first.test(missing) && !Features::registeredFeatures().contains(missing),
+              "A membership lookup interned an unknown feature");
+
+        Features copy = first;
+        copy << extra << extra;
+        check(copy.list().size() == 2 && first.list().size() == 1 && !first.test(extra),
+              "Adding a feature modified another shared value");
+        check(copy.test(QStringList { firstName, extra, extra })
+                  && copy.test(QSet<QString> { firstName, extra })
+                  && !copy.test(QStringList { firstName, missing }),
+              "Multi-feature membership changed");
+        check(second.test(QStringList {}) && second.test(QSet<QString> {}),
+              "Empty membership must succeed");
+        second += copy;
+        check(second == copy && !(first == second), "Union mutated an input or failed to retain a feature");
+        second += second;
+        check(second == copy && second.list().size() == 2, "Self-union changed the feature set");
+        copy.setList(QSet<QString> { extra });
+        check(second.test(firstName) && !copy.test(firstName), "Replacing features mutated a shared set");
+
+        first.setList(QStringList {});
+        second.setList(QStringList {});
+        check(first.isEmpty() && second.isEmpty() && first == Features(), "Clearing a set changed empty semantics");
+        check(!Features::registeredFeatures().contains(firstName)
+                  && Features::registeredFeatures().contains(extra),
+              "Registry retained an unused namespace or removed a still-live one");
+        // Exported QStrings survive slot retirement and reuse.
+        Features replacement(missing);
+        check(firstList.first() == firstName && replacement.test(missing) && !replacement.test(firstName),
+              "Reused slot invalidated an exported namespace or matched a retired ID");
+    }
+    check(!Features::registeredFeatures().contains(firstName)
+              && !Features::registeredFeatures().contains(extra)
+              && !Features::registeredFeatures().contains(missing),
+          "Unused feature namespaces were retained");
+}
+
 static void checkFormType()
 {
     using namespace XMPP;
@@ -224,6 +277,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QCA::Initializer qca;
+    checkFeatureInterning();
     checkFormType();
     checkCapsVectors();
     checkPersistentCaps();
