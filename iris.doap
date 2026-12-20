@@ -423,7 +423,7 @@
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0215.html"/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:version>1.0.0</xmpp:version>
-        <xmpp:note xml:lang="en">Extdisco v2 service and credential queries, type filtering, service cache and push parsing. Missing push IQ acknowledgement and reliable service-origin scoping; credential results without optional port are rejected; expiry parser does not preserve full timezone/precision.</xmpp:note>
+        <xmpp:note xml:lang="en">Extdisco v2 service and credential queries, type filtering, service cache, trusted server push processing and IQ acknowledgements. Credential replies may omit port; expiry preserves timezone offsets and millisecond precision. Ordinary service announcements still require an explicit port.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
