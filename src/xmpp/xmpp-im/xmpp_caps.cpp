@@ -26,6 +26,8 @@
 
 #include "xmpp_caps.h"
 
+#include "../xmpp-core/parser.h"
+
 #include "xmpp_client.h"
 #include "xmpp_discoinfotask.h"
 #include "xmpp_features.h"
@@ -124,9 +126,10 @@ void CapsRegistry::load()
     }
 
     // Load settings
-    QDomDocument doc;
-
-    if (!XMLHelper::parseDocument(doc, data)) {
+    // Use the same namespace-aware DOM builder as XMPP. Qt 5's SAX
+    // QDom parser truncates supplementary numeric character references.
+    const auto doc = Parser::parseDocument(data);
+    if (doc.documentElement().isNull()) {
         qWarning() << "CapsRegistry: Cannot parse input";
         return;
     }
