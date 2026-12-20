@@ -145,9 +145,9 @@ Message OOB URLs and descriptions supported; no typed jabber:iq:oob request/resp
 
 ### [XEP-0068](https://xmpp.org/extensions/xep-0068.html) — 1.3.0 — partial
 
-Standardized FORM_TYPE and field-name/value representation. Missing validation of repeated or malformed FORM_TYPE fields before interpreting a form.
+Standardized FORM_TYPE and field-name/value representation; duplicate fields and conflicting hidden FORM_TYPE values are detected. A FORM_TYPE without an explicit field type in a submit form is still treated as an ordinary field instead of a context indicator.
 
-**Evidence / follow-up:** xmpp_xdata.cpp setFields/fromXml/toXml, registrarType(), findField(). Parser retains the first value of a hidden FORM_TYPE but does not reject duplicate FORM_TYPE fields or multiple conflicting values. Caller selects the actual registered form schema. This is a library validation gap, not a missing registry of every application field.
+**Evidence / follow-up:** xmpp_xdata.cpp setFields/fromXml/toXml, registrarType(), findField(). #229 shares normalization between parsing and setFields; tests/jingle/ownresourcecaps.cpp rejects duplicate fields and conflicting values and preserves a nonhidden ordinary FORM_TYPE. Field::fromXml defaults an omitted type to text-single and XData::setFields recognizes only hidden FORM_TYPE, even for Data_Submit. XEP-0068 section 5 explicitly requires recognizing an untyped FORM_TYPE in submit forms. Caller selects the actual registered form schema.
 
 ### [XEP-0077](https://xmpp.org/extensions/xep-0077.html) — 2.4 — partial
 
@@ -171,7 +171,7 @@ Software version queries and replies with application-provided name, version and
 
 Capabilities advertisement, discovery, verification and shared cache implemented. Duplicate wire features, duplicate identities and conflicting FORM_TYPE values are rejected; outgoing identity language uses xml:lang with legacy read compatibility.
 
-**Evidence / follow-up:** xmpp_discoitem.cpp and xmpp_caps.cpp; tests/jingle/ownresourcecaps.cpp includes official simple and extended vectors, invalid forms and duplicate cases. Live stanza-prosody checks language and node handling. Review remaining collation/form edge cases before claiming full verification coverage.
+**Evidence / follow-up:** xmpp_discoitem.cpp and xmpp_caps.cpp; tests/jingle/ownresourcecaps.cpp includes official simple and extended vectors, invalid forms and duplicate cases. Live stanza-prosody checks language and node handling. UTF-16 ordering used by identities, features and extended forms can differ from RFC 4790 i;octet UTF-8 ordering; see #238 for a concrete regression vector.
 
 ### [XEP-0128](https://xmpp.org/extensions/xep-0128.html) — 1.0.1 — complete
 
@@ -187,9 +187,9 @@ Legacy zlib stream-compression negotiation and codec retained; XEP is obsolete a
 
 ### [XEP-0198](https://xmpp.org/extensions/xep-0198.html) — 1.6.3 — partial
 
-SM v3 enable/ack/resume, queue, replay and resumption location implemented. Acknowledgements are range-checked modulo 2^32 before queue mutation; rejected enable continues without SM and failed resume accounts for optional h. SASL2/BIND2 inline SM and resumption lifetime policy remain outside the current implementation.
+SM v3 enable/ack/resume, queue, replay and resumption location implemented. Acknowledgements are range-checked modulo 2^32 before queue mutation; rejected enable continues without SM and failed resume accounts for optional h. The resumed previd is not checked against the requested ID, and server-advertised max is not tracked. SASL2/BIND2 inline SM is not implemented (only applicable when SASL2/BIND2 is supported).
 
-**Evidence / follow-up:** xmpp-core/sm.cpp, protocol.cpp and stream.cpp; deterministic queue and protocol negotiation tests in tests/jingle/coreprotocolerrors.cpp. Preserve host reconnect policy; live resume and resumption lifetime still need validation. Inline SM depends on SASL2/BIND2.
+**Evidence / follow-up:** xmpp-core/sm.cpp, protocol.cpp and stream.cpp; deterministic queue and protocol negotiation tests in tests/jingle/coreprotocolerrors.cpp. CoreProtocol::GetSMResponse validates h but does not check resumed@previd or consume enabled@max. Preserve host reconnect policy. Live SM tests exist in tests/integration/stanza-prosody/smreconnect.cpp; this documentation review does not rerun them. Inline SM depends on SASL2/BIND2.
 
 ### [XEP-0199](https://xmpp.org/extensions/xep-0199.html) — 2.0.1 — partial
 
@@ -579,7 +579,7 @@ XHTML-IM message model, language-specific bodies and wrapper serialization/parsi
 
 ### [XEP-0082](https://xmpp.org/extensions/xep-0082.html) — 1.1.1 — partial
 
-Date/time representations are available through Qt and protocol-specific ISO timestamp handling, including UTC, timezone offsets and fractional seconds. No shared strict XMPP timestamp parser across extensions; some paths discard timezone/precision.
+Qt-based ISO timestamp handling, including UTC, timezone offsets and fractional seconds; ExtDisco expiry preserves offsets and milliseconds. No shared strict parser for all XMPP date/time profiles; QDateTime has millisecond precision.
 
 **Evidence / follow-up:** types.cpp delayed delivery, xmpp_tasks.cpp Entity Time, xmpp_sce.cpp time affix, xmpp_externalservicediscovery.cpp expires parsing. Qt ISO helpers cover most syntax; extdisco expiry now preserves explicit offsets and millisecond precision (see XEP-0215 and #228). A shared XEP-0082 helper could consistently enforce timezone requirements while retaining compatibility with older extensions. Do not claim strict conformance of every timestamp field.
 
@@ -683,7 +683,7 @@ SIMS:1 media-sharing reference, Jingle file metadata and source URI list; Messag
 
 - Added XEP-0070 HTTP confirmation, XEP-0082 date/time profiles, XEP-0100 gateway interaction and XEP-0264 thumbnails, based on production implementation.
 - HTTP Upload 1.2.0 adds optional purposes; baseline messaging upload is complete. Missing profile/ephemeral/permanent support is an extension improvement, not a baseline failure.
-- CAPTCHA challenge validation is an explicit stub; BoB has concrete validation and interoperability defects. These should be tracked as separate implementation work.
+- CAPTCHA challenge validation is an explicit stub. #229 addressed the BoB known-hash validation and SHA-1 CID spelling defects; unsupported hash algorithms and other CID forms remain follow-up work.
 - XEP-0453 section 4.2 confirms the RDF vocabulary (SupportedXep, xep/status/version/since/note); legal status tokens include complete, partial, planned, deprecated, removed and wontfix. Do not invent unsupported status.
 - No implementation claim is inferred from namespace recognition or generic XML APIs alone. Generic operations count as implementation only when the necessary reusable workflow is actually possible.
 
@@ -735,13 +735,21 @@ The initial functional inventory review is complete: **105 entries, 56 complete,
 - Historical introduction versions (`xmpp:since`) remain intentionally absent until supported by commit/tag evidence. The version property identifies the reviewed specification revision; partial does not assert complete conformance.
 - This is a static source/API review, not fresh execution of existing tests, formal conformance certification or an independent cryptographic audit. Published PPA series/architectures and installation smoke testing remain unverified due to restricted network access.
 
+## Release follow-up review (2026-12-20)
+
+Rechecked the 37 partial entries against the released source tags `v1.6.8` (f15ef5d9) and `v1.6.9` (1c08d7e0), comparing the original inventory merge (887acacd, #225) with both tags. #228 and #229 fixed defects originally recorded in this inventory; the protocol fixes are already present in v1.6.7 (01fc5def). #233 changed the roster delimiter workflow but did not add a generic Private XML task. No other protocol changes in the release delta remove the documented missing capabilities.
+
+- Reconciled XEP-0030, 0068, 0082, 0115, 0198, 0215, 0231, 0343 and 0380 with source and the existing regression tests. Relevant test targets: own_resource_caps_test, core_protocol_errors_test, jingle_extdiscoaddress_test, message_bobeme_test, and SCTP lifecycle. No new C++ tests run in this documentation-only pass.
+- The other 28 partial entries (0004, 0045, 0049, 0060, 0066, 0070, 0077, 0104, 0144, 0153, 0158, 0166, 0167, 0174, 0176, 0199, 0203, 0249, 0284, 0297, 0313, 0353, 0371, 0384, 0393, 0402, 0414, 0424) retain the original API/implementation gaps. Checked the prior evidence and relevant source changes; this is not a new exhaustive XEP conformance audit.
+- All 37 remain partial; see the revised entries for specific remaining limitations rather than treating resolved defects as missing functionality.
+
 ## Suggested implementation follow-up
 
 Priorities are provisional and should be confirmed with focused regression tests before changing behavior.
 
 | Batch | Candidate work |
 | --- | --- |
-| Protocol correctness | XEP-0215 optional port in ordinary service announcements and live STUN/TURN validation; XEP-0231 BoB digest verification and CID spelling; XEP-0198 stream management error recovery; XEP-0115 capabilities canonicalization and validation. |
+| Protocol correctness | XEP-0068 typeless FORM_TYPE in submit forms; XEP-0115 UTF-8 octet ordering (#238); XEP-0198 resumed previd and max handling; XEP-0215 optional port in ordinary service announcements and live STUN/TURN validation; XEP-0231 sender-scoped handling of unsupported hash algorithms and other CID forms. |
 | Small reusable helpers | XEP-0199 outgoing ping; XEP-0049 generic Private XML task; XEP-0249 direct invitation attributes; XEP-0380 EME helper; XEP-0424 ordinary retraction reason and tombstone model. |
 | Broader API coverage | XEP-0004 result tables; XEP-0045 administration and affiliation queries; XEP-0060 PubSub management operations; XEP-0313 MAM ID queries and metadata; XEP-0402 native bookmark selection. |
 | Encryption lifecycle | XEP-0384 signed-prekey rotation and opt-out handling; review alongside affiliation-query support. |
