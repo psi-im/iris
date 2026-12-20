@@ -455,7 +455,7 @@ Standard ice-udp:1 wire codec and shared ICE agent for UDP candidates, STUN/TURN
 
 Extdisco v2 service and credential queries, type filtering, service cache and push parsing. Trusted server pushes are independently processed and acknowledged, credential replies may omit port and expiry keeps timezone/precision.
 
-**Evidence / follow-up:** xmpp_externalservicediscovery.cpp and tests/jingle/extdiscoaddress.cpp, #228. Existing normal service port and cache policy preserved; live STUN/TURN discovery still needs external validation.
+**Evidence / follow-up:** xmpp_externalservicediscovery.cpp and tests/jingle/extdiscoaddress.cpp, #228. Ordinary service announcements still require an explicit port; existing cache policy is preserved. Live STUN/TURN discovery still needs external validation.
 
 ### [XEP-0234](https://xmpp.org/extensions/xep-0234.html) — 0.19.1 — complete
 
@@ -540,7 +540,7 @@ ice:0 transport and UDP candidate negotiation, trickle ICE, DTLS/SCTP integratio
 - Do not list ICE-TCP merely because SOCKS5/TURN can use TCP.
 - Standard XEP-0338 1.1.1 includes the active BUNDLE addition exchange developed for Iris; older design docs referring to an unpublished proposal are stale. Unbundling accepted content is not standardized by this revision.
 - Explicit XEP-0343 channel signaling is separate from working DCEP negotiation. Cover the codec and transport feature propagation with focused tests.
-- The extdisco push acknowledgement, origin scoping, per-push state reset and optional credential port are concrete follow-up issues.
+- Extdisco push acknowledgement, origin scoping, per-push state reset and optional credential port were addressed in #228; ordinary service announcements still require an explicit port.
 - JMI current wire representation is distinct from the application-level consent policy and from reusable protocol coordination; no generic proposal coordinator claimed.
 
 ## Pass 6 — legacy, auxiliary messaging, CAPTCHA, BoB and file sharing
@@ -581,7 +581,7 @@ XHTML-IM message model, language-specific bodies and wrapper serialization/parsi
 
 Date/time representations are available through Qt and protocol-specific ISO timestamp handling, including UTC, timezone offsets and fractional seconds. No shared strict XMPP timestamp parser across extensions; some paths discard timezone/precision.
 
-**Evidence / follow-up:** types.cpp delayed delivery, xmpp_tasks.cpp Entity Time, xmpp_sce.cpp time affix, xmpp_externalservicediscovery.cpp expires parsing. Qt ISO helpers cover most syntax; extdisco currently truncates expires to 19 characters (see XEP-0215). A shared XEP-0082 helper could consistently enforce timezone requirements while retaining compatibility with older extensions. Do not claim strict conformance of every timestamp field.
+**Evidence / follow-up:** types.cpp delayed delivery, xmpp_tasks.cpp Entity Time, xmpp_sce.cpp time affix, xmpp_externalservicediscovery.cpp expires parsing. Qt ISO helpers cover most syntax; extdisco expiry now preserves explicit offsets and millisecond precision (see XEP-0215 and #228). A shared XEP-0082 helper could consistently enforce timezone requirements while retaining compatibility with older extensions. Do not claim strict conformance of every timestamp field.
 
 ### [XEP-0085](https://xmpp.org/extensions/xep-0085.html) — 2.1 — complete
 
@@ -741,7 +741,7 @@ Priorities are provisional and should be confirmed with focused regression tests
 
 | Batch | Candidate work |
 | --- | --- |
-| Protocol correctness | XEP-0215 extdisco push acknowledgement, origin validation, cache and expiry handling; XEP-0231 BoB digest verification and CID spelling; XEP-0198 stream management error recovery; XEP-0115 capabilities canonicalization and validation. |
+| Protocol correctness | XEP-0215 optional port in ordinary service announcements and live STUN/TURN validation; XEP-0231 BoB digest verification and CID spelling; XEP-0198 stream management error recovery; XEP-0115 capabilities canonicalization and validation. |
 | Small reusable helpers | XEP-0199 outgoing ping; XEP-0049 generic Private XML task; XEP-0249 direct invitation attributes; XEP-0380 EME helper; XEP-0424 ordinary retraction reason and tombstone model. |
 | Broader API coverage | XEP-0004 result tables; XEP-0045 administration and affiliation queries; XEP-0060 PubSub management operations; XEP-0313 MAM ID queries and metadata; XEP-0402 native bookmark selection. |
 | Encryption lifecycle | XEP-0384 signed-prekey rotation and opt-out handling; review alongside affiliation-query support. |
