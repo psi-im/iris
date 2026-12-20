@@ -21,26 +21,34 @@
 #define XMPP_FEATURES_H
 
 #include <QSet>
+#include <QSharedDataPointer>
 #include <QStringList>
 
 class QString;
 
 namespace XMPP {
+class FeatureSetData;
+
 class Features {
 public:
     Features();
     Features(const QStringList &);
     Features(const QSet<QString> &);
     Features(const QString &);
+    Features(const Features &);
+    Features &operator=(const Features &);
     ~Features();
 
     QStringList list() const; // actual featurelist
+    // Snapshot of namespaces currently held by at least one Features value.
+    // Process-local intern IDs are implementation details, not persistent IDs.
+    static QStringList registeredFeatures();
     void        setList(const QStringList &);
     void        setList(const QSet<QString> &);
     void        addFeature(const QString &);
 
     // features
-    inline bool isEmpty() const { return _list.isEmpty(); }
+    bool isEmpty() const;
 
     bool hasRegister() const;
     bool hasSearch() const;
@@ -107,17 +115,13 @@ public:
     static QString feature(long id);
 
     Features   &operator<<(const QString &feature);
-    inline bool operator==(const Features &other) const { return _list == other._list; }
-    Features   &operator+=(const Features &other)
-    {
-        _list += other._list;
-        return *this;
-    }
+    bool        operator==(const Features &other) const;
+    Features   &operator+=(const Features &other);
 
     class FeatureName;
 
 private:
-    QSet<QString> _list;
+    QSharedDataPointer<FeatureSetData> d;
 };
 } // namespace XMPP
 
