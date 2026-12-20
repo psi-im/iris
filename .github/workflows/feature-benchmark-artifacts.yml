@@ -1,0 +1,36 @@
+name: Build private-input feature benchmark binaries (test only)
+on:
+  push:
+    paths:
+      - '.github/workflows/feature-benchmark-artifacts.yml'
+      - 'admin/build-feature-benchmark.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - qt: 5
+            deps: qtbase5-dev
+          - qt: 6
+            deps: qt6-base-dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Qt headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ${{ matrix.deps }}
+      - name: Compile exact revisions
+        run: bash admin/build-feature-benchmark.sh 4c80bafa6062ed77779478858f893661f1326fc2 137eb1ce1b830b52b026d2d5adb3baa58f3b4d4c bd8b41630bc64d1cc049b4ad02f984c2d58ce545 ${{ matrix.qt }} binaries
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feature-bench-qt${{ matrix.qt }}
+          path: binaries/
+          retention-days: 2
