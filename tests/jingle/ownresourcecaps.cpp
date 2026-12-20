@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#include "../../src/xmpp/xmpp-core/parser.h"
 #include <QCoreApplication>
 #include <QtCrypto>
 #include <cstdlib>
@@ -75,9 +76,12 @@ static void checkCapsVectors()
 {
     using namespace XMPP;
     const auto parse = [](const QString &contents) {
-        QDomDocument doc;
-        check(XMLHelper::parseDocument(doc, QStringLiteral("<query xmlns='http://jabber.org/protocol/disco#info'>")
-                                            + contents + QStringLiteral("</query>")), "Cannot parse caps vector");
+        // Qt 5's SAX-backed QDom parser truncates supplementary numeric
+        // character references. Exercise the actual XMPP stream DOM builder.
+        const auto xml = QStringLiteral("<query xmlns='http://jabber.org/protocol/disco#info'>")
+            + contents + QStringLiteral("</query>");
+        const auto doc = Parser::parseDocument(xml.toUtf8());
+        check(!doc.documentElement().isNull(), "Cannot parse caps vector");
         return DiscoItem::fromDiscoInfoResult(doc.documentElement());
     };
     const QString identity = QStringLiteral("<identity category='client' type='pc' name='Exodus 0.9.1'/>");
