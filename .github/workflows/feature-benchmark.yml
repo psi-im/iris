@@ -29,5 +29,5 @@ jobs:
           sudo apt-get install -y ${{ matrix.deps }}
       - name: Generate synthetic caps feature fixture
         run: python3 admin/benchmarks/features/generate_fixture.py /tmp/feature-bench.xml
-      - name: Compare old and interned Features
-        run: bash admin/benchmarks/features/run.sh 4c80bafa6062ed77779478858f893661f1326fc2 137eb1ce1b830b52b026d2d5adb3baa58f3b4d4c /tmp/feature-bench.xml ${{ matrix.qt }}
+      - name: Compare numeric IDs and lock-free entry pointers
+        run: bash admin/benchmarks/features/run.sh 137eb1ce1b830b52b026d2d5adb3baa58f3b4d4c bd8b41630bc64d1cc049b4ad02f984c2d58ce545 /tmp/feature-bench.xml ${{ matrix.qt }}
