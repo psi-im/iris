@@ -26,6 +26,7 @@
 #include <QHash>
 #include <QMap>
 #include <QMutex>
+#include <QRandomGenerator>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -38,21 +39,73 @@
 using namespace XMPP;
 
 namespace {
-// IDs are meaningful only while a feature is retained. Freed slots are reused,
-// so arbitrary namespaces received from the network do not accumulate forever.
-using InternId = int;
+// Stable immutable namespace entries are retained by every distinct shared
+// feature set that refers to them. Reads require no global registry lock.
+struct FeatureEntry {
+    const QString name;
+    const std::size_t hash;
+    std::size_t refs = 1;
+};
+using InternId = FeatureEntry *;
 using InternIds = QVector<InternId>;
+
+std::size_t featureHash(const QString &name)
+{
+    // A process-local random seed prevents predictable hash collisions and
+    // remains constant for the lifetime of all registry entries.
+    static const auto seed = QRandomGenerator::global()->generate();
+    return qHash(name, seed);
+}
+
+bool entryLess(InternId a, InternId b)
+{
+    return a->hash < b->hash || (a->hash == b->hash && a->name < b->name);
+}
+
+bool containsFeature(const InternIds &ids, const QString &name)
+{
+    const std::size_t hash = featureHash(name);
+    auto it = std::lower_bound(ids.cbegin(), ids.cend(), hash,
+                               [](InternId entry, std::size_t value) { return entry->hash < value; });
+    // Hash equality alone is not sufficient. Handle arbitrary collisions.
+    for (; it != ids.cend() && (*it)->hash == hash; ++it) {
+        if ((*it)->name == name)
+            return true;
+    }
+    return false;
+}
+
+template<typename Names>
+bool containsAll(const InternIds &ids, const Names &names)
+{
+    for (const auto &name : names) {
+        if (!containsFeature(ids, name))
+            return false;
+    }
+    return true;
+}
+
+QStringList featureNames(const InternIds &ids)
+{
+    QStringList result;
+    result.reserve(ids.size());
+    for (auto entry : ids)
+        result.append(entry->name);
+    return result;
+}
 
 class FeatureRegistry {
 public:
     InternIds acquire(const QSet<QString> &names)
     {
-        QMutexLocker locker(&mutex);
         InternIds ids;
         ids.reserve(names.size());
-        for (const auto &name : names)
-            ids.append(acquireLocked(name));
-        std::sort(ids.begin(), ids.end());
+        {
+            QMutexLocker locker(&mutex);
+            for (const auto &name : names)
+                ids.append(acquireLocked(name));
+        }
+        std::sort(ids.begin(), ids.end(), entryLess);
         return ids;
     }
 
@@ -65,49 +118,20 @@ public:
     void retain(const InternIds &ids)
     {
         QMutexLocker locker(&mutex);
-        for (auto id : ids)
-            ++entries[id].refs;
+        for (auto entry : ids)
+            ++entry->refs;
     }
 
     void release(const InternIds &ids)
     {
         QMutexLocker locker(&mutex);
-        for (auto id : ids) {
-            auto &entry = entries[id];
-            Q_ASSERT(entry.refs);
-            if (--entry.refs == 0) {
-                index.remove(entry.name);
-                entry.name.clear();
-                available.append(id);
+        for (auto entry : ids) {
+            Q_ASSERT(entry->refs);
+            if (--entry->refs == 0) {
+                index.remove(entry->name);
+                delete entry;
             }
         }
-    }
-
-    template<typename Names>
-    bool containsAll(const InternIds &ids, const Names &names)
-    {
-        QMutexLocker locker(&mutex);
-        for (const auto &name : names) {
-            if (!containsLocked(ids, name))
-                return false;
-        }
-        return true;
-    }
-
-    bool contains(const InternIds &ids, const QString &name)
-    {
-        QMutexLocker locker(&mutex);
-        return containsLocked(ids, name);
-    }
-
-    QStringList names(const InternIds &ids)
-    {
-        QMutexLocker locker(&mutex);
-        QStringList result;
-        result.reserve(ids.size());
-        for (auto id : ids)
-            result.append(entries.at(id).name);
-        return result;
     }
 
     QStringList names()
@@ -117,49 +141,25 @@ public:
     }
 
 private:
-    struct Entry {
-        QString     name;
-        std::size_t refs = 0;
-    };
-
     InternId acquireLocked(const QString &name)
     {
         const auto it = index.constFind(name);
         if (it != index.cend()) {
-            ++entries[it.value()].refs;
+            ++it.value()->refs;
             return it.value();
         }
-
-        // Every live ID indexes one slot. Recycle unused slots before growing.
-        InternId id;
-        if (available.isEmpty()) {
-            id = int(entries.size());
-            entries.append(Entry {});
-        } else {
-            id = available.takeLast();
-        }
-        entries[id] = Entry { name, 1 };
-        index.insert(entries[id].name, id);
-        return id;
-    }
-
-    bool containsLocked(const InternIds &ids, const QString &name) const
-    {
-        const auto it = index.constFind(name);
-        return it != index.cend() && std::binary_search(ids.cbegin(), ids.cend(), it.value());
+        auto *entry = new FeatureEntry { name, featureHash(name), 1 };
+        index.insert(entry->name, entry);
+        return entry;
     }
 
     QMutex                   mutex;
     QHash<QString, InternId> index;
-    QVector<Entry>           entries;
-    InternIds                available;
 };
 
 FeatureRegistry &featureRegistry()
 {
     // Features may be used by global objects in other translation units.
-    // Keep the registry itself alive until process exit to avoid teardown-order
-    // dependencies; the namespace strings are still released with their users.
     static auto *const registry = new FeatureRegistry;
     return *registry;
 }
@@ -192,7 +192,7 @@ bool Features::isEmpty() const { return !d || d->ids.isEmpty(); }
 
 QStringList Features::list() const
 {
-    return d ? featureRegistry().names(d->ids) : QStringList();
+    return d ? featureNames(d->ids) : QStringList();
 }
 
 QStringList Features::registeredFeatures() { return featureRegistry().names(); }
@@ -219,23 +219,23 @@ void Features::addFeature(const QString &s)
         d = new FeatureSetData;
     auto &ids = d->ids; // Detach only on mutation.
     const auto id = featureRegistry().acquire(s);
-    const auto pos = std::lower_bound(ids.cbegin(), ids.cend(), id) - ids.cbegin();
+    const auto pos = std::lower_bound(ids.cbegin(), ids.cend(), id, entryLess) - ids.cbegin();
     ids.insert(pos, id);
 }
 
 bool Features::test(const QStringList &ns) const
 {
-    return ns.isEmpty() || (d && featureRegistry().containsAll(d->ids, ns));
+    return ns.isEmpty() || (d && containsAll(d->ids, ns));
 }
 
 bool Features::test(const QSet<QString> &ns) const
 {
-    return ns.isEmpty() || (d && featureRegistry().containsAll(d->ids, ns));
+    return ns.isEmpty() || (d && containsAll(d->ids, ns));
 }
 
 bool Features::test(const QString &ns) const
 {
-    return d && featureRegistry().contains(d->ids, ns);
+    return d && containsFeature(d->ids, ns);
 }
 
 bool Features::operator==(const Features &other) const
@@ -258,7 +258,7 @@ Features &Features::operator+=(const Features &other)
     const auto &right = other.d.constData()->ids;
     InternIds merged;
     merged.reserve(left.size() + right.size());
-    std::set_union(left.cbegin(), left.cend(), right.cbegin(), right.cend(), std::back_inserter(merged));
+    std::set_union(left.cbegin(), left.cend(), right.cbegin(), right.cend(), std::back_inserter(merged), entryLess);
     if (merged != left)
         d = new FeatureSetData(std::move(merged));
     return *this;
