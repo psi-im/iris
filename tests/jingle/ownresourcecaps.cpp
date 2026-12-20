@@ -101,6 +101,34 @@ static void checkCapsVectors()
                                            "<field var='software_version'><value>0.11</value></field></x>");
     check(parse(complexIdentities + features + complexForm).capsHash(algo) == QStringLiteral("q07IKJEyjvHSyhy//CH0CxmKi8w="),
           "Official XEP-0115 extended vector changed");
+    // The two characters have opposite order in UTF-16 and UTF-8.
+    const auto unicodePrefix = QStringLiteral("<identity category='client' type='pc' name='Iris'/>"
+                                              "<feature var='http://jabber.org/protocol/caps'/>"
+                                              "<feature var='http://jabber.org/protocol/disco#info'/>"
+                                              "<x xmlns='jabber:x:data' type='result'>"
+                                              "<field var='FORM_TYPE' type='hidden'><value>urn:test:form</value></field>"
+                                              "<field var='value' type='text-multi'>");
+    const auto bmp = QStringLiteral("<value>&#xFF21;</value>");
+    const auto supplementary = QStringLiteral("<value>&#x1F600;</value>");
+    const auto unicodeSuffix = QStringLiteral("</field></x>");
+    const auto expectedUnicodeHash = QStringLiteral("2EccLpiL0S2o1WjU4DUA4jCkf6o=");
+    check(parse(unicodePrefix + bmp + supplementary + unicodeSuffix).capsHash(algo) == expectedUnicodeHash,
+          "Caps form values must use UTF-8 octet collation");
+    check(parse(unicodePrefix + supplementary + bmp + unicodeSuffix).capsHash(algo) == expectedUnicodeHash,
+          "Caps hash depends on the received value order");
+    const auto allSortSites = QStringLiteral(
+        "<identity category='client' type='pc' name='&#x1F600;'/>"
+        "<identity category='client' type='pc' name='&#xFF21;'/>"
+        "<feature var='urn:test:&#x1F600;'/>"
+        "<feature var='urn:test:&#xFF21;'/>"
+        "<x xmlns='jabber:x:data' type='result'>"
+        "<field var='FORM_TYPE' type='hidden'><value>urn:form:&#x1F600;</value></field></x>"
+        "<x xmlns='jabber:x:data' type='result'>"
+        "<field var='FORM_TYPE' type='hidden'><value>urn:form:&#xFF21;</value></field>"
+        "<field var='&#x1F600;'><value>z</value></field>"
+        "<field var='&#xFF21;' type='text-multi'><value>&#x1F600;</value><value>&#xFF21;</value></field></x>");
+    check(parse(allSortSites).capsHash(algo) == QStringLiteral("i8lk1mJrEJv0SHTfnVWU5Upaulo="),
+          "Caps identity, feature, form or field ordering is not octet-based");
     const auto malformed = QStringLiteral("<x xmlns='jabber:x:data' type='result'>"
                                          "<field var='FORM_TYPE' type='hidden'><value>a</value><value>b</value></field></x>");
     check(parse(identity + features + malformed).capsHash(algo).isEmpty(), "Conflicting FORM_TYPE accepted");
