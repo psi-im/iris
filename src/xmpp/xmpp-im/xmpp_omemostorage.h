@@ -94,6 +94,9 @@ public:
     struct SignedPreKeyPair {
         QDateTime  creationDate;
         QByteArray data;
+        // Set only after the replacement bundle has been acknowledged for every
+        // potentially published wire profile. Persist along with the key.
+        QDateTime retiredAt {};
     };
 
     struct OmemoData {
