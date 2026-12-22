@@ -6,10 +6,12 @@
 #include <iris/xmpp_bookmarkmanager.h>
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_clientstream.h>
+#include <iris/xmpp_pubsub.h>
 #include <iris/xmpp_serverinfomanager.h>
 #include <iris/xmpp_xmlcommon.h>
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDomDocument>
 #include <QtCrypto>
 
@@ -300,12 +302,98 @@ void editDuringReloadAfterReconnect()
     check(server.pendingPubsub(QStringLiteral("publish")) == QStringList({ room2 }),
           "Reload republished untouched rooms instead of only the edit");
 }
+
+// Drive the same PEP transport with two-step XEP-0084 writes.
+void avatarPublication()
+{
+    Server server;
+    auto  *manager = server.client.pubSubManager();
+    const auto png = QByteArray::fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8A"
+                                            "AQUBAScY42YAAAAASUVORK5CYII=");
+    const auto hash = QString::fromLatin1(QCryptographicHash::hash(png, QCryptographicHash::Sha1).toHex());
+    const auto publish = QStringLiteral("publish");
+    const auto item = QStringLiteral("item");
+    const auto id = QStringLiteral("id");
+    const PubSubOptions options { { QStringLiteral("pubsub#access_model"), QStringList { QStringLiteral("open") } } };
+    int finished = 0;
+    auto start = [&](Task *task) {
+        QObject::connect(task, &Task::finished, [&finished] { ++finished; });
+        task->go();
+        return task;
+    };
+
+    const auto upload = start(manager->publishAvatar(png, QSize(1, 1), options));
+    const auto dataIq = server.pubsub(publish);
+    const auto data = Server::pubsubChild(dataIq, publish);
+    const auto dataItem = data.firstChildElement(item);
+    check(data.attribute(QStringLiteral("node")) == QStringLiteral("urn:xmpp:avatar:data")
+              && dataItem.attribute(id) == hash && QByteArray::fromBase64(dataItem.text().toLatin1()) == png,
+          "Invalid avatar data publication");
+    check(server.pendingPubsub(publish).isEmpty(), "Metadata sent before data confirmation");
+    server.reply(dataIq);
+    const auto metadataIq = server.pubsub(publish);
+    const auto metadata = Server::pubsubChild(metadataIq, publish);
+    const auto metaItem = metadata.firstChildElement(item);
+    const auto info = metaItem.firstChildElement().firstChildElement(QStringLiteral("info"));
+    check(!finished && metadataIq.attribute(id) != dataIq.attribute(id)
+              && metadata.attribute(QStringLiteral("node")) == QStringLiteral("urn:xmpp:avatar:metadata")
+              && metaItem.attribute(id) == hash && info.attribute(id) == hash
+              && info.attribute(QStringLiteral("type")) == QStringLiteral("image/png")
+              && info.attribute(QStringLiteral("bytes")).toInt() == png.size()
+              && info.attribute(QStringLiteral("width")).toInt() == 1,
+          "Invalid avatar metadata or premature success");
+    for (const auto &iq : { dataIq, metadataIq })
+        check(Server::pubsubChild(iq, QStringLiteral("publish-options")).text().contains(QStringLiteral("open")),
+              "Avatar publication lost caller access model");
+    server.reply(metadataIq);
+    check(finished == 1 && upload->success(), "Avatar publication did not complete exactly once");
+
+    bool current = true;
+    const auto stale = start(manager->publishAvatar(png, {}, {}, [&] { return current; }));
+    current = false;
+    server.reply(server.pubsub(publish));
+    check(finished == 2 && !stale->success() && server.pendingPubsub(publish).isEmpty(),
+          "Superseded data published stale metadata");
+
+    const auto error = QStringLiteral("<error type='auth'><forbidden xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/>"
+                                      "</error>");
+    const auto rejected = start(manager->publishAvatar(png, {}));
+    server.reply(server.pubsub(publish), error, QStringLiteral("error"));
+    check(finished == 3 && rejected->error().condition == Stanza::Error::ErrorCond::Forbidden
+              && server.pendingPubsub(publish).isEmpty(),
+          "Data error lost or followed by a metadata publish");
+    const auto failed = start(manager->publishAvatar(png, {}));
+    server.reply(server.pubsub(publish));
+    server.reply(server.pubsub(publish), error, QStringLiteral("error"));
+    check(finished == 4 && failed->error().condition == Stanza::Error::ErrorCond::Forbidden,
+          "Metadata rejection lost its stanza error");
+
+    const auto clear = start(manager->publishAvatar({}, {}));
+    const auto clearIq = server.pubsub(publish);
+    const auto clearItem = Server::pubsubChild(clearIq, publish).firstChildElement(item);
+    const auto empty = clearItem.firstChildElement();
+    check(!clearItem.hasAttribute(id) && empty.namespaceURI() == QStringLiteral("urn:xmpp:avatar:metadata")
+              && empty.tagName() == QStringLiteral("metadata") && !empty.hasChildNodes(),
+          "Disabling an avatar must publish an empty metadata item without an ID");
+    server.reply(clearIq);
+    check(finished == 5 && clear->success() && server.pendingPubsub(publish).isEmpty(), "Unexpected extra publish");
+
+    current = true;
+    auto *late = manager->publishAvatar({}, {}, {}, [&] { return current; });
+    current = false;
+    start(late);
+    check(finished == 5, "Preflight rejection completed synchronously");
+    Server::settle();
+    check(finished == 6 && !late->success() && server.pendingPubsub(publish).isEmpty(),
+          "Delayed removal published stale metadata");
+}
 } // namespace
 
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QCA::Initializer qca;
+    avatarPublication();
     consecutiveEditsBeforeAcknowledgement();
     rejectedItemDoesNotBlockOthers();
     urlsAreReadOnlyWithNativeBookmarks();

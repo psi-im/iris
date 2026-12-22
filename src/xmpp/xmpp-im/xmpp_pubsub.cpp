@@ -14,9 +14,12 @@
 #include "xmpp_tasks.h"
 #include "xmpp_xmlcommon.h"
 
+#include <QCryptographicHash>
 #include <QDomDocument>
 #include <QDomElement>
 #include <QPointer>
+#include <QTimer>
+#include <utility>
 
 namespace XMPP {
 namespace {
@@ -165,28 +168,113 @@ void PubSubPublishTask::publish(const Jid &service, const QString &node, const P
 
 QString PubSubPublishTask::publishedId() const { return d->publishedId; }
 
+namespace {
+    QDomElement publishIq(QDomDocument *doc, const QString &id, const Jid &service, const QString &node,
+                          const PubSubItem &entry, const PubSubOptions &options)
+    {
+        auto iq      = createIQ(doc, QStringLiteral("set"), service.full(), id);
+        auto pubsub  = makePubSub(doc);
+        auto publish = doc->createElementNS(QLatin1String(PubSubNs), QStringLiteral("publish"));
+        publish.setAttribute(QStringLiteral("node"), node);
+        auto item = doc->createElementNS(QLatin1String(PubSubNs), QStringLiteral("item"));
+        if (!entry.id().isEmpty())
+            item.setAttribute(QStringLiteral("id"), entry.id());
+        if (!entry.payload().isNull())
+            item.appendChild(doc->importNode(entry.payload(), true));
+        publish.appendChild(item);
+        pubsub.appendChild(publish);
+
+        if (!options.isEmpty()) {
+            auto form = doc->createElementNS(QLatin1String(PubSubNs), QStringLiteral("publish-options"));
+            appendDataForm(doc, form, QStringLiteral("http://jabber.org/protocol/pubsub#publish-options"), options);
+            pubsub.appendChild(form);
+        }
+        iq.appendChild(pubsub);
+        return iq;
+    }
+
+    class AvatarPublishTask final : public Task {
+    public:
+        AvatarPublishTask(Task *parent, const QByteArray &png, const QSize &size, const PubSubOptions &options,
+                          std::function<bool()> current) :
+            Task(parent), png_(png), size_(size), options_(options), current_(std::move(current))
+        {
+            connect(this, &Task::finished, this, [this] { requestId_.clear(); });
+        }
+
+        void onGo() override
+        {
+            if (current_ && !current_()) {
+                QTimer::singleShot(0, this, [this] { setError(0, tr("Avatar change superseded")); });
+                return;
+            }
+            requestId_ = id();
+            if (png_.isEmpty()) {
+                publishMetadata();
+                return;
+            }
+            hash_ = QString::fromLatin1(QCryptographicHash::hash(png_, QCryptographicHash::Sha1).toHex());
+            const auto ns = QStringLiteral("urn:xmpp:avatar:data");
+            auto data = textTagNS(doc(), ns, QStringLiteral("data"), QString::fromLatin1(png_.toBase64()));
+            send(publishIq(doc(), requestId_, {}, ns, { hash_, data }, options_));
+        }
+
+        bool take(const QDomElement &stanza) override
+        {
+            if (requestId_.isEmpty() || !iqVerify(stanza, {}, requestId_))
+                return false;
+            const auto type = stanza.attribute(QStringLiteral("type"));
+            if (type != QLatin1String("result") && type != QLatin1String("error"))
+                return false;
+            const bool data = !png_.isEmpty() && requestId_ == id();
+            requestId_.clear();
+            if (type == QLatin1String("error")) {
+                if (stanza.firstChildElement(QStringLiteral("error")).isNull())
+                    setError(int(Stanza::Error::ErrorCond::BadRequest), tr("Invalid avatar publication response"));
+                else
+                    setError(stanza);
+            } else if (current_ && !current_()) {
+                setError(0, tr("Avatar change superseded"));
+            } else if (data) {
+                requestId_ = genUniqueID();
+                publishMetadata();
+            } else {
+                setSuccess();
+            }
+            return true;
+        }
+
+    private:
+        void publishMetadata()
+        {
+            const auto ns = QStringLiteral("urn:xmpp:avatar:metadata");
+            auto metadata = doc()->createElementNS(ns, QStringLiteral("metadata"));
+            if (!png_.isEmpty()) {
+                auto info = doc()->createElementNS(ns, QStringLiteral("info"));
+                info.setAttribute(QStringLiteral("id"), hash_);
+                info.setAttribute(QStringLiteral("bytes"), QString::number(png_.size()));
+                info.setAttribute(QStringLiteral("type"), QStringLiteral("image/png"));
+                if (!size_.isEmpty()) {
+                    info.setAttribute(QStringLiteral("width"), size_.width());
+                    info.setAttribute(QStringLiteral("height"), size_.height());
+                }
+                metadata.appendChild(info);
+            }
+            send(publishIq(doc(), requestId_, {}, ns, { hash_, metadata }, options_));
+        }
+
+        QByteArray            png_;
+        QSize                 size_;
+        PubSubOptions         options_;
+        std::function<bool()> current_;
+        QString               hash_;
+        QString               requestId_;
+    };
+} // namespace
+
 void PubSubPublishTask::onGo()
 {
-    auto iq      = createIQ(doc(), QStringLiteral("set"), d->service.full(), id());
-    auto pubsub  = makePubSub(doc());
-    auto publish = doc()->createElementNS(QLatin1String(PubSubNs), QStringLiteral("publish"));
-    publish.setAttribute(QStringLiteral("node"), d->node);
-    auto item = doc()->createElementNS(QLatin1String(PubSubNs), QStringLiteral("item"));
-    if (!d->itemId.isEmpty())
-        item.setAttribute(QStringLiteral("id"), d->itemId);
-    if (!d->payloadDoc.documentElement().isNull())
-        item.appendChild(doc()->importNode(d->payloadDoc.documentElement(), true));
-    publish.appendChild(item);
-    pubsub.appendChild(publish);
-
-    if (!d->options.isEmpty()) {
-        auto publishOptions = doc()->createElementNS(QLatin1String(PubSubNs), QStringLiteral("publish-options"));
-        appendDataForm(doc(), publishOptions, QStringLiteral("http://jabber.org/protocol/pubsub#publish-options"),
-                       d->options);
-        pubsub.appendChild(publishOptions);
-    }
-    iq.appendChild(pubsub);
-    send(iq);
+    send(publishIq(doc(), id(), d->service, d->node, { d->itemId, d->payloadDoc.documentElement() }, d->options));
 }
 
 bool PubSubPublishTask::take(const QDomElement &stanza)
@@ -412,7 +500,7 @@ public:
             Q_UNUSED(userData)
             // Forwarded/archive messages still expose pubSubEvents() to their
             // consumer, but must not be replayed as live PubSub notifications.
-            if (nested)
+            if (nested || message.type() == Message::Type::Error)
                 return false;
 
             const Jid service = message.from();
@@ -488,6 +576,12 @@ PubSubPublishTask *PubSubManager::publish(const Jid &service, const QString &nod
     auto task = new PubSubPublishTask(d->client->rootTask());
     task->publish(service, node, item, publishOptions);
     return task;
+}
+
+Task *PubSubManager::publishAvatar(const QByteArray &png, const QSize &size, const PubSubOptions &options,
+                                   std::function<bool()> current)
+{
+    return new AvatarPublishTask(d->client->rootTask(), png, size, options, std::move(current));
 }
 
 PubSubCreateTask *PubSubManager::createNode(const Jid &service, const QString &node, const PubSubOptions &nodeOptions)

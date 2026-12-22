@@ -21,8 +21,10 @@
 #include <QList>
 #include <QMap>
 #include <QObject>
+#include <QSize>
 #include <QStringList>
 
+#include <functional>
 #include <memory>
 
 namespace XMPP {
@@ -31,7 +33,7 @@ class JT_PushMessage;
 
 using PubSubOptions = QMap<QString, QStringList>;
 
-class PubSubItemsTask : public Task {
+class IRIS_EXPORT PubSubItemsTask : public Task {
     Q_OBJECT
 public:
     explicit PubSubItemsTask(Task *parent);
@@ -49,7 +51,7 @@ private:
     std::unique_ptr<Private> d;
 };
 
-class PubSubPublishTask : public Task {
+class IRIS_EXPORT PubSubPublishTask : public Task {
     Q_OBJECT
 public:
     explicit PubSubPublishTask(Task *parent);
@@ -121,7 +123,7 @@ private:
     std::unique_ptr<Private> d;
 };
 
-class PubSubRetractTask : public Task {
+class IRIS_EXPORT PubSubRetractTask : public Task {
     Q_OBJECT
 public:
     explicit PubSubRetractTask(Task *parent);
@@ -148,6 +150,13 @@ public:
     PubSubItemsTask *items(const Jid &service, const QString &node, const QStringList &itemIds = {}, int maxItems = 0);
     PubSubPublishTask    *publish(const Jid &service, const QString &node, const PubSubItem &item,
                                   const PubSubOptions &publishOptions = {});
+    /** Publish a PNG via XEP-0084. Empty data disables the avatar. The
+     *  returned task is unstarted and completes after metadata confirmation.
+     *  The optional predicate rejects an edit superseded while in flight.
+     *  Publication options, including the access model, are caller policy. */
+    Task *publishAvatar(const QByteArray &png, const QSize &size, const PubSubOptions &options = {},
+                        std::function<bool()> current = {});
+
     PubSubCreateTask     *createNode(const Jid &service, const QString &node, const PubSubOptions &nodeOptions = {});
     PubSubNodeConfigTask *nodeConfig(const Jid &service, const QString &node);
     PubSubConfigureTask  *configureNode(const Jid &service, const QString &node, const PubSubOptions &nodeOptions);
