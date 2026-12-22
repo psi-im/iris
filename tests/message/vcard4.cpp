@@ -28,6 +28,7 @@ static void checkLegacyEdits()
         return endpoint.client.doc()->importNode(doc.documentElement(), true).toElement();
     };
     const auto original = QStringLiteral("<vCard xmlns='vcard-temp'><FN>Alice</FN><PHOTO><BINVAL>b2xk</BINVAL></PHOTO>"
+                                         "<EMAIL><USERID>a@example.test</USERID></EMAIL><EMAIL><USERID>b@example.test</USERID></EMAIL>"
                                          "<PHOTO xmlns='urn:example:other' keep='true'/></vCard>");
     const auto replace = [](const QDomElement &card) { return Card::withPhoto(card, QByteArray("new")); };
 
@@ -45,6 +46,8 @@ static void checkLegacyEdits()
     check(edit.vcard().photo() == "new" && edit.vcard().fullName() == "Alice", "Wrong parsed card after SET");
     check(edit.vcardXml().elementsByTagNameNS("urn:example:other", "PHOTO").at(0).toElement().attribute("keep") == "true",
           "Lost extension during photo update");
+    check(write.firstChildElement().elementsByTagNameNS("vcard-temp", "EMAIL").size() == 2,
+          "Lost a repeated field during photo update");
     check(Card::fromXml(result.firstChildElement()).photo() == "old", "Modified original or read foreign PHOTO");
     auto fields = Card::makeEmpty();
     fields.setFullName("Bob");
@@ -54,6 +57,17 @@ static void checkLegacyEdits()
     const auto removed = Card::withPhoto(edit.vcardXml(), {});
     check(Card::photoOf(removed).isNull() && !removed.elementsByTagNameNS("urn:example:other", "PHOTO").at(0).isNull(),
           "Removing PHOTO lost a foreign extension");
+    const auto external = reply({}, "<vCard xmlns='vcard-temp'><PHOTO><EXTVAL>https://example.test/p.png</EXTVAL>"
+                                    "</PHOTO></vCard>").firstChildElement();
+    check(Card::fromXml(Card::withProfile(external, fields.toXml(edit.doc()))).photoURI() == "https://example.test/p.png",
+          "Profile edit lost an external PHOTO");
+
+    JT_VCard clear(root);
+    clear.edit([](const QDomElement &card) { return Card::withPhoto(card, {}); });
+    clear.go();
+    const auto beforeClear = sent.size();
+    check(clear.take(reply(clear.id(), "<vCard xmlns='vcard-temp'/>")) && clear.success() && sent.size() == beforeClear,
+          "Clearing an absent photo should not write a card");
 
     JT_VCard create(root);
     create.edit(replace);
@@ -77,6 +91,7 @@ static void checkLegacyEdits()
     rejected(original, "result", false);
     rejected("<error type='auth'><forbidden xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error>", "error");
     rejected("<vCard/>", "result");
+    rejected("<vCard xmlns='vcard-temp'/><vCard xmlns='vcard-temp'/>", "result");
     rejected({}, "result");
 
     JT_VCard get(root);
@@ -91,6 +106,14 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     QCA::Initializer qca;
     checkLegacyEdits();
+
+    auto legacy = XMPP::VCard::makeEmpty();
+    legacy.setPhoto(QByteArray::fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8A"
+                                           "AQUBAScY42YAAAAASUVORK5CYII="));
+    XMPP::VCard4::VCard converted;
+    converted.fromVCardTemp(legacy);
+    check(!converted.photo().isEmpty() && converted.photo().first().data.mediaType == "image/png"
+              && QByteArray(converted.photo()) == legacy.photo(), "Legacy PNG lost its media type or data");
 
     XMPP::VCard4::VCard card;
     card.setFullName(QStringLiteral("Example"));
