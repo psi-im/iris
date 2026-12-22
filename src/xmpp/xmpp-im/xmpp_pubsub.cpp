@@ -18,6 +18,7 @@
 #include <QDomDocument>
 #include <QDomElement>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QTimer>
 #include <utility>
 
@@ -168,6 +169,11 @@ void PubSubPublishTask::publish(const Jid &service, const QString &node, const P
 
 QString PubSubPublishTask::publishedId() const { return d->publishedId; }
 
+AvatarInfo AvatarInfo::fromData(const QUrl &url, const QString &mediaType, const QByteArray &data, const QSize &size)
+{
+    return { url, mediaType, QCryptographicHash::hash(data, QCryptographicHash::Sha1), data.size(), size };
+}
+
 namespace {
     QDomElement publishIq(QDomDocument *doc, const QString &id, const Jid &service, const QString &node,
                           const PubSubItem &entry, const PubSubOptions &options)
@@ -195,25 +201,26 @@ namespace {
 
     class AvatarPublishTask final : public Task {
     public:
-        AvatarPublishTask(Task *parent, const QByteArray &png, const QSize &size, const PubSubOptions &options,
+        AvatarPublishTask(Task *parent, const AvatarPublication &avatar, const PubSubOptions &options,
                           std::function<bool()> current) :
-            Task(parent), png_(png), size_(size), options_(options), current_(std::move(current))
+            Task(parent), png_(avatar.png), info_(avatar.urls), options_(options), current_(std::move(current))
         {
+            if (!png_.isEmpty())
+                info_.prepend(AvatarInfo::fromData({}, QStringLiteral("image/png"), png_, avatar.size));
             connect(this, &Task::finished, this, [this] { requestId_.clear(); });
         }
 
         void onGo() override
         {
-            if (current_ && !current_()) {
-                QTimer::singleShot(0, this, [this] { setError(0, tr("Avatar change superseded")); });
-                return;
-            }
+            if (current_ && !current_())
+                return reject(tr("Avatar change superseded"));
+            if (!validate())
+                return reject(tr("Invalid avatar data or metadata"));
             requestId_ = id();
             if (png_.isEmpty()) {
                 publishMetadata();
                 return;
             }
-            hash_ = QString::fromLatin1(QCryptographicHash::hash(png_, QCryptographicHash::Sha1).toHex());
             const auto ns = QStringLiteral("urn:xmpp:avatar:data");
             auto data = textTagNS(doc(), ns, QStringLiteral("data"), QString::fromLatin1(png_.toBase64()));
             send(publishIq(doc(), requestId_, {}, ns, { hash_, data }, options_));
@@ -245,18 +252,54 @@ namespace {
         }
 
     private:
+        void reject(const QString &reason)
+        {
+            QTimer::singleShot(0, this, [this, reason] { setError(0, reason); });
+        }
+
+        bool validate()
+        {
+            if (!png_.isEmpty() && !png_.startsWith("\x89PNG\r\n\x1a\n"))
+                return false;
+            static const QRegularExpression mediaType(
+                QStringLiteral("\\A(image|video)/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\\z"));
+            for (int i = 0; i < info_.size(); ++i) {
+                const auto &entry = info_.at(i);
+                const bool embedded = i == 0 && !png_.isEmpty();
+                if (!embedded) {
+                    const auto &url = entry.url;
+                    if (!url.isValid() || url.host().isEmpty()
+                        || (url.scheme() != QLatin1String("https") && url.scheme() != QLatin1String("http")))
+                        return false;
+                }
+                const auto type = entry.mediaType.toLower();
+                if (!mediaType.match(type).hasMatch() || entry.sha1.size() != 20 || entry.bytes <= 0)
+                    return false;
+                // Both PubSub item IDs identify the PNG, even for URL-only metadata.
+                if (type == QLatin1String("image/png")) {
+                    const auto id = QString::fromLatin1(entry.sha1.toHex());
+                    if (!hash_.isEmpty() && id != hash_)
+                        return false;
+                    hash_ = id;
+                }
+            }
+            return info_.isEmpty() || !hash_.isEmpty();
+        }
+
         void publishMetadata()
         {
             const auto ns = QStringLiteral("urn:xmpp:avatar:metadata");
             auto metadata = doc()->createElementNS(ns, QStringLiteral("metadata"));
-            if (!png_.isEmpty()) {
+            for (const auto &entry : std::as_const(info_)) {
                 auto info = doc()->createElementNS(ns, QStringLiteral("info"));
-                info.setAttribute(QStringLiteral("id"), hash_);
-                info.setAttribute(QStringLiteral("bytes"), QString::number(png_.size()));
-                info.setAttribute(QStringLiteral("type"), QStringLiteral("image/png"));
-                if (!size_.isEmpty()) {
-                    info.setAttribute(QStringLiteral("width"), size_.width());
-                    info.setAttribute(QStringLiteral("height"), size_.height());
+                info.setAttribute(QStringLiteral("id"), QString::fromLatin1(entry.sha1.toHex()));
+                info.setAttribute(QStringLiteral("bytes"), QString::number(entry.bytes));
+                info.setAttribute(QStringLiteral("type"), entry.mediaType.toLower());
+                if (!entry.url.isEmpty())
+                    info.setAttribute(QStringLiteral("url"), entry.url.toString(QUrl::FullyEncoded));
+                if (!entry.size.isEmpty()) {
+                    info.setAttribute(QStringLiteral("width"), entry.size.width());
+                    info.setAttribute(QStringLiteral("height"), entry.size.height());
                 }
                 metadata.appendChild(info);
             }
@@ -264,7 +307,7 @@ namespace {
         }
 
         QByteArray            png_;
-        QSize                 size_;
+        QList<AvatarInfo>     info_;
         PubSubOptions         options_;
         std::function<bool()> current_;
         QString               hash_;
@@ -578,10 +621,10 @@ PubSubPublishTask *PubSubManager::publish(const Jid &service, const QString &nod
     return task;
 }
 
-Task *PubSubManager::publishAvatar(const QByteArray &png, const QSize &size, const PubSubOptions &options,
+Task *PubSubManager::publishAvatar(const AvatarPublication &avatar, const PubSubOptions &options,
                                    std::function<bool()> current)
 {
-    return new AvatarPublishTask(d->client->rootTask(), png, size, options, std::move(current));
+    return new AvatarPublishTask(d->client->rootTask(), avatar, options, std::move(current));
 }
 
 PubSubCreateTask *PubSubManager::createNode(const Jid &service, const QString &node, const PubSubOptions &nodeOptions)

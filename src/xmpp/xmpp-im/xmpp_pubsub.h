@@ -18,11 +18,13 @@
 #include <iris/xmpp-im/xmpp_pubsubitem.h>
 #include <iris/xmpp-im/xmpp_task.h>
 
+#include <QByteArray>
 #include <QList>
 #include <QMap>
 #include <QObject>
 #include <QSize>
 #include <QStringList>
+#include <QUrl>
 
 #include <functional>
 #include <memory>
@@ -32,6 +34,23 @@ namespace XMPP {
 class JT_PushMessage;
 
 using PubSubOptions = QMap<QString, QStringList>;
+
+/** One XEP-0084 rendition already available over HTTP(S). */
+struct IRIS_EXPORT AvatarInfo {
+    QUrl       url;
+    QString    mediaType;
+    QByteArray sha1; // 20 raw bytes, not hex
+    qint64     bytes = 0;
+    QSize      size;
+
+    static AvatarInfo fromData(const QUrl &url, const QString &mediaType, const QByteArray &data, const QSize &size = {});
+};
+
+struct AvatarPublication {
+    QByteArray        png;  // Optional inline PNG for urn:xmpp:avatar:data
+    QSize             size; // Pixel dimensions of the inline PNG, if known
+    QList<AvatarInfo> urls; // Already hosted alternatives, including a PNG if there is no inline data
+};
 
 class IRIS_EXPORT PubSubItemsTask : public Task {
     Q_OBJECT
@@ -150,11 +169,12 @@ public:
     PubSubItemsTask *items(const Jid &service, const QString &node, const QStringList &itemIds = {}, int maxItems = 0);
     PubSubPublishTask    *publish(const Jid &service, const QString &node, const PubSubItem &item,
                                   const PubSubOptions &publishOptions = {});
-    /** Publish a PNG via XEP-0084. Empty data disables the avatar. The
-     *  returned task is unstarted and completes after metadata confirmation.
-     *  The optional predicate rejects an edit superseded while in flight.
-     *  Publication options, including the access model, are caller policy. */
-    Task *publishAvatar(const QByteArray &png, const QSize &size, const PubSubOptions &options = {},
+    /** Publish XEP-0084 data and/or HTTP(S) references. The caller uploads or
+     *  verifies the URLs first. URL-only publication sends just metadata.
+     *  An empty publication disables the avatar. The returned task is unstarted
+     *  and completes after metadata confirmation. The optional predicate
+     *  rejects a superseded edit before sending the next IQ. */
+    Task *publishAvatar(const AvatarPublication &avatar, const PubSubOptions &options = {},
                         std::function<bool()> current = {});
 
     PubSubCreateTask     *createNode(const Jid &service, const QString &node, const PubSubOptions &nodeOptions = {});
