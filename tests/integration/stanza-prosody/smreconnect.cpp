@@ -319,6 +319,12 @@ bool smReconnect(Client *receiver, const Jid &jid, const QString &password)
     if (!check(bool(pipe), "Missing connection for failed-resume case"))
         return false;
     pipe->holdServer = true;
+    pipe->holdClient = true;
+    const auto pending = QStringLiteral("iris-sm-abandoned");
+    send(pending);
+    if (!check(waitFor([&]() { return pipe && pipe->blockedClient.contains(pending.toUtf8()); }),
+               "Could not hold a pending message before failed resumption"))
+        return false;
     pipe->keepFront = true;
     pipe->back.write("</stream:stream>");
     if (!check(waitFor([&]() { return pipe && pipe->back.state() == QAbstractSocket::UnconnectedState; }),
@@ -332,6 +338,9 @@ bool smReconnect(Client *receiver, const Jid &jid, const QString &password)
     reconnect();
     ok = check(waitFor([&]() { return error != -1; }, 15000) && error == ClientStream::ErrSmResume,
                "Destroyed server session did not produce ErrSmResume") && ok;
+    const auto abandoned = stream.unacknowledgedStanzas();
+    ok = check(abandoned.size() == 1 && abandoned.first().attribute(QStringLiteral("id")) == pending,
+               "Failed resumption did not preserve the unacknowledged message for the client") && ok;
     ok = check(arrivalOrder == expected && ackTotal == expected.size(), "Unexpected final delivery/ACK count") && ok;
     qInfo() << "LIVE_SM_RESULT=" << (ok ? "success" : "failure");
     return ok;
