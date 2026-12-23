@@ -17,10 +17,6 @@
  *
  */
 
-#ifdef JINGLE_SCTP
-#include "jingle-sctp.h"
-#include "jingle-ice.h"
-#endif
 #include "jingle-ft.h"
 #include "jingle-jet.h"
 #include "jingle-nstransportslist.h"
@@ -43,7 +39,6 @@
 #include <QThread>
 #include <QTimer>
 
-#include <algorithm>
 #include <chrono>
 #include <functional>
 
@@ -53,6 +48,9 @@ namespace XMPP { namespace Jingle { namespace FileTransfer {
 
     const QString  NS               = QStringLiteral("urn:xmpp:jingle:apps:file-transfer:5");
     constexpr auto FINALIZE_TIMEOUT = 30s;
+
+    static const auto ConnectionFeatures = TransportFeature::Reliable | TransportFeature::Ordered
+        | TransportFeature::DataOriented;
 
     // tags
     static const QString CHECKSUM_TAG = QStringLiteral("checksum");
@@ -137,8 +135,7 @@ namespace XMPP { namespace Jingle { namespace FileTransfer {
 
     QStringList Manager::availableTransports() const
     {
-        return jingleManager->availableTransports(TransportFeature::Reliable | TransportFeature::Ordered
-                                                  | TransportFeature::DataOriented);
+        return jingleManager->availableTransports(ConnectionFeatures);
     }
 
     //----------------------------------------------------------------------------
@@ -794,18 +791,9 @@ namespace XMPP { namespace Jingle { namespace FileTransfer {
             if (_state < State::Finishing)
                 remove(Reason::SecurityError, error);
         });
-        auto transports = static_cast<Manager *>(pad->manager())->availableTransports();
-#ifdef JINGLE_SCTP
-        // ICE advertised for voice calls alone does not imply data channels.
-        // NSTransportsList tries the last matching entry first. Keep ICE as
-        // a last resort for peers that omit SCTP and offer no alternative.
-        if (creator == pad->session()->role() && !pad->session()->checkPeerCaps(SCTP::ns())) {
-            std::stable_partition(transports.begin(), transports.end(), [](const QString &ns) {
-                return ns == ICE::NS || ns == ICE::NS_ICE_UDP;
-            });
-        }
-#endif
-        _transportSelector.reset(new NSTransportsList(pad->session(), transports));
+        auto *session = pad->session();
+        _transportSelector = std::make_unique<NSTransportsList>(
+            session, session->manager()->availableTransportProfiles(ConnectionFeatures));
     }
 
     Application::~Application()
@@ -955,7 +943,7 @@ namespace XMPP { namespace Jingle { namespace FileTransfer {
         }
         QPointer<Application> guard(this);
         const auto            expected = _transport;
-        expectSingleConnection(TransportFeature::Reliable | TransportFeature::DataOriented | TransportFeature::Ordered,
+        expectSingleConnection(ConnectionFeatures,
                                [this](Connection::Ptr connection) { d->onConnectionConnected(connection); });
         if (guard && expected && _transport == expected && _state < State::Finishing)
             expected->prepare();

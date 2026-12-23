@@ -22,6 +22,38 @@
 
 namespace XMPP { namespace Jingle {
 
+    NSTransportsList::NSTransportsList(Session *session, const QStringList &transports) :
+        _session(session), _transports(transports)
+    {
+        for (const auto &ns : transports)
+            _profiles.append(TransportProfile { ns, {}, {} });
+    }
+
+    NSTransportsList::NSTransportsList(Session *session, const QList<TransportProfile> &profiles) :
+        _session(session), _profiles(profiles)
+    {
+        for (const auto &profile : profiles) {
+            _transports.removeAll(profile.ns);
+            _transports.append(profile.ns);
+        }
+    }
+
+    bool NSTransportsList::peerSupports(const QString &ns, const Features &peer, bool explicitChoice) const
+    {
+        // A caller may explicitly offer a standalone transport (e.g. IBB)
+        // before disco completes. Layered profiles still need all dependencies.
+        const bool advertised = peer.test(ns);
+        for (const auto &profile : _profiles) {
+            if (profile.ns != ns)
+                continue;
+            if (explicitChoice && profile.requiredCaps.isEmpty())
+                return true;
+            if (advertised && peer.test(profile.requiredCaps))
+                return true;
+        }
+        return false;
+    }
+
     QPointer<Transport> NSTransportsList::getNextTransport() { return getNextNSTransport(); }
 
     QPointer<Transport> NSTransportsList::getAlikeTransport(QPointer<Transport> alike)
@@ -39,12 +71,13 @@ namespace XMPP { namespace Jingle {
         if (idx == -1)
             idx = _transports.size() - 1;
 
+        const auto peer = _session->peerFeatures();
         do {
-            auto t = _session->newOutgoingTransport(_transports[idx]);
-            if (t && _session->checkPeerCaps(t->pad()->ns()))
-                return t;
-            if (t)
-                t->releaseIfUnused();
+            const auto ns = _transports.at(idx);
+            if (peerSupports(ns, peer)) {
+                if (auto transport = _session->newOutgoingTransport(ns))
+                    return transport;
+            }
             _transports.removeAt(idx);
             idx = _transports.size() - 1;
         } while (idx != -1);
@@ -75,6 +108,11 @@ namespace XMPP { namespace Jingle {
     bool NSTransportsList::replace(QPointer<Transport> old, QPointer<Transport> newer)
     {
         if (!newer || !canReplace(old, newer))
+            return false;
+        // A remote offer is negotiated from its actual transport element.
+        // Recheck local choices too, including reuse of a previous transport.
+        if (newer->isLocal() && newer->pad()->manager()
+            && !peerSupports(newer->pad()->ns(), _session->peerFeatures(), true))
             return false;
         _transports.removeAll(newer->pad()->ns());
         return true;

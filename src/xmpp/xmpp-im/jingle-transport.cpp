@@ -46,6 +46,14 @@ namespace XMPP { namespace Jingle {
     {
         return (features() & desiredFeatures) == desiredFeatures;
     }
+
+    QList<TransportProfile> TransportManager::profiles(TransportFeatures requested, const QString &ns)
+    {
+        if (!canMakeConnection(requested, ns))
+            return {};
+        return { { ns, features(), {} } };
+    }
+
     TransportManagerPad *TransportManager::padForNamespace(Session *session, const QString &ns)
     {
         auto result = pad(session);

@@ -2509,14 +2509,44 @@ namespace XMPP { namespace Jingle { namespace ICE {
         }
     }
 
+    static QList<TransportProfile> iceProfiles(TransportFeatures requested, const QString &ns)
+    {
+        if (!Dtls::isSupported())
+            return {};
+
+        // ICE provides connectivity. DTLS-SRTP and DataChannel can share the
+        // same ICE pad and BUNDLE association but have different requirements.
+        const auto common = TransportFeature::HighProbableConnect | TransportFeature::MessageOriented;
+        QList<TransportProfile> result;
+        const TransportProfile srtp { ns, common | TransportFeature::Unreliable | TransportFeature::LiveOriented,
+                                      { NS_DTLS } };
+        if (srtp.matches(requested) && !Dtls::supportedSRTPProfiles().isEmpty())
+            result.append(srtp);
+#ifdef JINGLE_SCTP
+        const auto data = common | TransportFeature::Reliable | TransportFeature::Ordered | TransportFeature::DataOriented;
+        const TransportProfile dataChannel { ns, data, { NS_DTLS, SCTP::ns() } };
+        if (dataChannel.matches(requested))
+            result.append(dataChannel);
+#endif
+        return result;
+    }
+
+    QList<TransportProfile> Manager::profiles(TransportFeatures requested, const QString &ns)
+    {
+        return iceProfiles(requested, ns);
+    }
+
+    bool Manager::canMakeConnection(TransportFeatures requested, const QString &ns)
+    {
+        return !iceProfiles(requested, ns).isEmpty();
+    }
+
     TransportFeatures Manager::features() const
     {
-        return TransportFeature::HighProbableConnect | TransportFeature::Reliable | TransportFeature::Unreliable
-            | TransportFeature::MessageOriented | TransportFeature::LiveOriented
-#ifdef JINGLE_SCTP
-            | (Dtls::isSupported() ? (TransportFeature::DataOriented | TransportFeature::Ordered) : TransportFeature(0))
-#endif
-            ;
+        TransportFeatures result;
+        for (const auto &profile : iceProfiles({}, {}))
+            result |= profile.features;
+        return result;
     }
 
     void Manager::setJingleManager(XMPP::Jingle::Manager *jm) { d->jingleManager = jm; }

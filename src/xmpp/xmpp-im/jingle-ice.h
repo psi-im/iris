@@ -126,6 +126,8 @@ namespace Jingle { namespace ICE {
 
         QStringList ns() const override;
         QStringList discoFeatures() const override;
+        bool canMakeConnection(TransportFeatures requested, const QString &ns = QString()) override;
+        QList<TransportProfile> profiles(TransportFeatures requested, const QString &ns) override;
 
         // TODO reimplement closeAll to support old protocols
 

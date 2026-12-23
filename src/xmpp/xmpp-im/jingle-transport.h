@@ -377,6 +377,10 @@ namespace XMPP { namespace Jingle {
 
         virtual QStringList ns() const;
         virtual QStringList discoFeatures() const = 0;
+
+
+        // Single-profile providers keep their existing canMakeConnection policy.
+        virtual QList<TransportProfile> profiles(TransportFeatures requested, const QString &ns);
     signals:
         void abortAllRequested(); // mostly used by transport instances to abort immediately
     };

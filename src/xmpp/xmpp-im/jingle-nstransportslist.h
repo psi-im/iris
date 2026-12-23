@@ -22,15 +22,15 @@
 
 #include <iris/xmpp-im/jingle-transport.h>
 
+#include <iris/xmpp-im/xmpp_features.h>
+
 namespace XMPP { namespace Jingle {
 
     class Session;
     class NSTransportsList : public TransportSelector {
     public:
-        inline NSTransportsList(Session *session, const QStringList &transports) :
-            _session(session), _transports(transports)
-        {
-        }
+        NSTransportsList(Session *session, const QStringList &transports);
+        NSTransportsList(Session *session, const QList<TransportProfile> &profiles);
 
         QPointer<Transport> getNextTransport() override;
         QPointer<Transport> getAlikeTransport(QPointer<Transport> alike) override;
@@ -44,8 +44,11 @@ namespace XMPP { namespace Jingle {
         bool replace(QPointer<Transport> old, QPointer<Transport> newer) override;
 
     private:
-        Session    *_session = nullptr;
-        QStringList _transports;
+        bool peerSupports(const QString &ns, const Features &peer, bool explicitChoice = false) const;
+
+        Session                *_session = nullptr;
+        QStringList             _transports;
+        QList<TransportProfile> _profiles;
     };
 
 }}
