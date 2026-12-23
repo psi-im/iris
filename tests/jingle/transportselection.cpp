@@ -1,5 +1,6 @@
 #include <QCoreApplication>
 #include <QtCrypto>
+#include <iris/jingle-ft.h>
 #include <iris/jingle-ice.h>
 #include <iris/jingle-nstransportslist.h>
 #include <iris/jingle-session.h>
@@ -40,6 +41,15 @@ static QString selectTransport(Session &session, const QStringList &transports)
 static QString selectIceProfile(Session &session) { return selectTransport(session, { ICE::NS_ICE_UDP, ICE::NS }); }
 
 static bool isIceTransport(const QString &ns) { return ns == ICE::NS || ns == ICE::NS_ICE_UDP; }
+
+static QString chooseFileTransport(Client &client, const Jid &peer, const QStringList &features)
+{
+    setPeerFeatures(client, peer, features);
+    Session session(client.jingleManager(), peer);
+    auto   *file = session.newContent(Jingle::FileTransfer::NS, Origin::Initiator);
+    check(file && file->selectNextTransport() && file->transport(), "no file transport selected");
+    return file->transport()->pad()->ns();
+}
 
 int main(int argc, char **argv)
 {
@@ -103,6 +113,16 @@ int main(int argc, char **argv)
     setPeerFeatures(client, peer, { IBB::NS });
     check(selectTransport(session, fileTransferTransports) == IBB::NS,
           "Jingle file transfer did not fall back from S5B to IBB");
+
+    const auto dtls = QStringLiteral("urn:xmpp:jingle:apps:dtls:0");
+    const auto sctp = QStringLiteral("urn:xmpp:jingle:transports:dtls-sctp:1");
+    check(chooseFileTransport(client, peer, { ICE::NS, ICE::NS_ICE_UDP, dtls, S5B::NS, IBB::NS }) == S5B::NS,
+          "ICE for calls displaced an available SOCKS5 file transport");
+    check(chooseFileTransport(client, peer, { ICE::NS_ICE_UDP, dtls, IBB::NS }) == IBB::NS,
+          "ICE for calls displaced an available in-band file transport");
+    if (iceUdpIndex >= 0)
+        check(chooseFileTransport(client, peer, { ICE::NS_ICE_UDP, dtls, sctp, IBB::NS }) == ICE::NS_ICE_UDP,
+              "SCTP-capable peer lost the preferred ICE-UDP transport");
 
     qInfo().noquote() << "Jingle file-transfer transport preference:"
                       << fileTransferTransports.join(QStringLiteral(" -> "));

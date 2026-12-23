@@ -1041,7 +1041,6 @@ namespace XMPP { namespace Jingle { namespace ICE {
         Dtls::Setup localDtlsRole  = Dtls::ActPass;
         Dtls::Setup remoteDtlsRole = Dtls::ActPass;
 #ifdef JINGLE_SCTP
-        SCTP::MapElement                   sctp;
         QList<QPair<int, Connection::Ptr>> deferredDataChannels;
 #endif
 
@@ -1716,9 +1715,6 @@ namespace XMPP { namespace Jingle { namespace ICE {
             pendingActions |= NewSctpAssociation;
             if (q->wasAccepted() && q->state() != State::ApprovedToSend) // like we already sent our decision
                 emit q->updated();
-            if (remoteState->sctpMap.isValid()) {
-                // TODO if we already have associations params try to ruse them instead of making new one
-            }
             QObject::connect(c.sctp, &SCTP::Association::readyReadOutgoing, network, [net = network, componentIndex]() {
                 auto &c   = net->components[componentIndex];
                 auto  buf = c.sctp->readOutgoing();
@@ -2385,7 +2381,12 @@ namespace XMPP { namespace Jingle { namespace ICE {
         e.gatheringComplete = d->pendingActions & Private::GatheringComplete;
         if (d->pendingActions & Private::RemoteCandidate)
             e.remoteCandidates = d->network->ice->selectedCandidates();
-        // TODO sctp
+#ifdef JINGLE_SCTP
+        // XEP-0343: announce the local association in the offer or answer.
+        // Candidate-only updates and RTP-only transports have no mapping.
+        if (d->pendingActions & Private::NewSctpAssociation)
+            e.sctpMap = SCTP::Association::localMap();
+#endif
 
         auto        doc          = _pad->session()->manager()->client()->doc();
         QDomElement transportXml = e.toXml(doc);

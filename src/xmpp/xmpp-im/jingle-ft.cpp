@@ -17,6 +17,10 @@
  *
  */
 
+#ifdef JINGLE_SCTP
+#include "jingle-sctp.h"
+#include "jingle-ice.h"
+#endif
 #include "jingle-ft.h"
 #include "jingle-jet.h"
 #include "jingle-nstransportslist.h"
@@ -39,6 +43,7 @@
 #include <QThread>
 #include <QTimer>
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 
@@ -789,8 +794,18 @@ namespace XMPP { namespace Jingle { namespace FileTransfer {
             if (_state < State::Finishing)
                 remove(Reason::SecurityError, error);
         });
-        _transportSelector.reset(
-            new NSTransportsList(pad->session(), static_cast<Manager *>(pad->manager())->availableTransports()));
+        auto transports = static_cast<Manager *>(pad->manager())->availableTransports();
+#ifdef JINGLE_SCTP
+        // ICE advertised for voice calls alone does not imply data channels.
+        // NSTransportsList tries the last matching entry first. Keep ICE as
+        // a last resort for peers that omit SCTP and offer no alternative.
+        if (creator == pad->session()->role() && !pad->session()->checkPeerCaps(SCTP::ns())) {
+            std::stable_partition(transports.begin(), transports.end(), [](const QString &ns) {
+                return ns == ICE::NS || ns == ICE::NS_ICE_UDP;
+            });
+        }
+#endif
+        _transportSelector.reset(new NSTransportsList(pad->session(), transports));
     }
 
     Application::~Application()
