@@ -53,6 +53,7 @@
 #endif
 
 #include <QByteArray>
+#include <QDeadlineTimer>
 #include <QList>
 #include <QLoggingCategory>
 #include <QPointer>
@@ -195,6 +196,9 @@ public:
     QTimer noopTimer;
     int    noop_time;
     bool   quiet_reconnection = false;
+    QTimer resumeRetry;
+    QDeadlineTimer resumeDeadline;
+    int resumeDelayMs = 0;
 };
 
 ClientStream::ClientStream(Connector *conn, TLSHandler *tlsHandler, QObject *parent) : Stream(parent)
@@ -209,6 +213,16 @@ ClientStream::ClientStream(Connector *conn, TLSHandler *tlsHandler, QObject *par
     connect(&d->noopTimer, SIGNAL(timeout()), SLOT(doNoop()));
     connect(&d->timeout_timer, &QTimer::timeout, this, &ClientStream::sm_timeout);
 
+    d->resumeRetry.setSingleShot(true);
+    connect(&d->resumeRetry, &QTimer::timeout, this, [this] {
+        if (d->resumeDeadline.hasExpired()) {
+            reset();
+            d->quiet_reconnection = false;
+            emit error(ErrConnection);
+            return;
+        }
+        d->conn->connectToServer(d->server);
+    });
     d->tlsHandler = tlsHandler;
 }
 
@@ -260,6 +274,7 @@ void ClientStream::reset(bool all)
     d->reset();
     d->noopTimer.stop();
     d->timeout_timer.stop();
+    d->resumeRetry.stop();
 
     // delete securestream
     delete d->ss;
@@ -316,6 +331,7 @@ Jid ClientStream::jid() const { return d->jid; }
 void ClientStream::connectToServer(const Jid &jid, bool auth)
 {
     reset(true);
+    d->quiet_reconnection = false;
     d->state  = Connecting;
     d->jid    = jid;
     d->doAuth = auth;
@@ -579,7 +595,19 @@ void ClientStream::cr_connected()
 
 void ClientStream::cr_error()
 {
+    // A transport failure before <resume/> reached the server says nothing
+    // about the SM session. Keep the original queue until we can ask for h.
+    const bool retry = d->quiet_reconnection && d->state == Connecting
+        && d->client.sm.state().isResumption() && !d->client.sm.state().send_queue.isEmpty()
+        && d->resumeDeadline.remainingTime() > d->resumeDelayMs;
     reset();
+    if (retry) {
+        d->state = Connecting;
+        d->resumeRetry.start(d->resumeDelayMs);
+        d->resumeDelayMs = qMin(d->resumeDelayMs * 2, 15000);
+        return;
+    }
+    d->quiet_reconnection = false;
     emit error(ErrConnection);
 }
 
@@ -1012,7 +1040,9 @@ void ClientStream::processNext()
                 if (!self)
                     return;
             }
-            if (!d->quiet_reconnection)
+            const bool resumedQuietly = d->quiet_reconnection;
+            d->quiet_reconnection = false;
+            if (!resumedQuietly)
                 emit authenticated();
             if (!self)
                 return;
@@ -1074,8 +1104,14 @@ void ClientStream::processNext()
             reset();
             if (d->client.sm.state().isResumption()) {
                 d->state = Connecting;
-                emit warning(WarnSMReconnection);
                 d->quiet_reconnection = true;
+                // Bound both repeated failures and a peer-supplied long window.
+                const auto seconds = d->client.sm.state().resumption_max;
+                d->resumeDeadline = QDeadlineTimer(seconds ? qMin(seconds, 180u) * 1000 : 180000);
+                d->resumeDelayMs = 1000;
+                emit warning(WarnSMReconnection);
+                if (!self || d->state != Connecting || !d->quiet_reconnection)
+                    return;
                 if (d->client.sm.state().isLocationValid())
                     d->conn->setOptHostPort(d->client.sm.state().resumption_location.host,
                                             d->client.sm.state().resumption_location.port);
@@ -1588,6 +1624,16 @@ void ClientStream::handleError()
             emit error(ErrProtocol);
         }
     }
+}
+
+QList<QDomElement> ClientStream::unacknowledgedStanzas() const
+{
+    QList<QDomElement> result;
+    const auto &queue = d->client.sm.state().send_queue;
+    result.reserve(queue.size());
+    for (const auto &stanza : queue)
+        result.append(stanza.cloneNode(true).toElement());
+    return result;
 }
 
 bool ClientStream::isResumed() const { return d->client.sm.isResumed(); }

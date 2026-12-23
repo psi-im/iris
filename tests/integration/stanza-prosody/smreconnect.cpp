@@ -235,6 +235,15 @@ bool smReconnect(Client *receiver, const Jid &jid, const QString &password)
 
     // Two explicit reconnects after a real TCP close, then one quiet reconnect
     // through the production SM timeout (up to two 40 s intervals).
+    // Refuse the first quiet TCP reconnect, before any SM reply is possible.
+    const auto port = proxy.serverPort();
+    int refused = 0;
+    QObject::connect(&connector, &Connector::error, &scope, [&] {
+        if (proxy.isListening())
+            return;
+        ++refused;
+        ok = check(proxy.listen(QHostAddress::LocalHost, port), "Cannot restore loopback proxy") && ok;
+    });
     QStringList expected { initial };
     const QRegularExpression ackElement(QStringLiteral("<(?:[\\w-]+:)?a(?:\\s|/|>)"));
     for (int cycle = 0; cycle < 3; ++cycle) {
@@ -266,6 +275,12 @@ bool smReconnect(Client *receiver, const Jid &jid, const QString &password)
                        && received.value(second) == 0 && ackTotal == previousTotal,
                    "Fault did not isolate the unhandled stanza and the lost ACK"))
             return false;
+        const auto outstanding = stream.unacknowledgedStanzas();
+        if (!check(outstanding.size() == 2 && outstanding.last().attribute(QStringLiteral("id")) == second,
+                   "Unexpected unacknowledged stanza snapshot"))
+            return false;
+        if (blackhole)
+            proxy.close();
         pipe->drop(blackhole);
         if (!blackhole) {
             if (!check(waitFor([&]() { return closed > previousClosed || error != -1; }) && !stream.isActive(),
@@ -281,7 +296,8 @@ bool smReconnect(Client *receiver, const Jid &jid, const QString &password)
                    "Real stream resumption failed"))
             return false;
         if (blackhole)
-            ok = check(reconnectWarnings == previousWarnings + 1, "Quiet reconnect warning missing") && ok;
+            ok = check(reconnectWarnings == previousWarnings + 1 && refused == 1,
+                       "Quiet reconnect did not survive one refused transport") && ok;
         // Check before requesting another ACK: old Iris delays the resumed
         // count until a later <a/>, masking the missing notification.
         ok = check(ackTotal == previousTotal + 1, "Resumed ACK was not reported immediately") && ok;
@@ -289,6 +305,7 @@ bool smReconnect(Client *receiver, const Jid &jid, const QString &password)
                    "Unacknowledged message was not replayed/acknowledged"))
             return false;
         ok = check(ackTotal == previousTotal + 2, "Wrong total ACK count after replay") && ok;
+        ok = check(stream.unacknowledgedStanzas().isEmpty(), "Acknowledged messages still pending") && ok;
         expected << first << second;
         ok = check(arrivalOrder == expected && received.value(first) == 1 && received.value(second) == 1,
                    "Missing, reordered or duplicate message after resume") && ok;
