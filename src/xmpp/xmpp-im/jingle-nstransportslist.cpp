@@ -25,7 +25,13 @@ namespace XMPP { namespace Jingle {
     static bool matchesProfile(const QList<TransportProfile> &profiles, const QString &ns, const Features &peer)
     {
         for (const auto &profile : profiles) {
-            if (profile.ns == ns && (peer.isEmpty() || peer.test(profile.requiredCaps)))
+            if (profile.ns != ns)
+                continue;
+            // A direct binding to a standalone transport (IBB or SXE) is
+            // valid even with incomplete disco. Layered profiles must match
+            // both the wire namespace and all advertised dependencies.
+            if (profile.requiredCaps.isEmpty() || peer.isEmpty()
+                || (peer.test(ns) && peer.test(profile.requiredCaps)))
                 return true;
         }
         return false;
@@ -121,9 +127,7 @@ namespace XMPP { namespace Jingle {
             return false;
         if (newer->isRemote() || !newer->pad()->manager())
             return true;
-        const auto peer = _session->peerFeatures();
-        const auto ns   = newer->pad()->ns();
-        return (peer.isEmpty() || peer.test(ns)) && matchesProfile(profiles_, ns, peer);
+        return matchesProfile(profiles_, newer->pad()->ns(), _session->peerFeatures());
     }
 
 }}

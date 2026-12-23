@@ -129,6 +129,13 @@ int main(int argc, char **argv)
     check(file->selectNextTransport() && file->transport()->pad()->ns() == IBB::NS,
           "rejected ICE preference prevented fallback to in-band file transfer");
 
+    setPeerFeatures(client, peer, { Jingle::NS });
+    Session direct(manager, peer);
+    auto   *standalone = direct.newContent(Jingle::FileTransfer::NS, Origin::Initiator);
+    check(selectTransport(direct, files).isEmpty(), "automatic selection ignored incomplete peer capabilities");
+    check(standalone && standalone->setTransport(direct.newOutgoingTransport(IBB::NS)),
+          "incomplete disco blocked an explicit in-band transport");
+
     setPeerFeatures(client, peer, { SXE::NS_TRANSPORT, SXE::NS_CONNECTIONS, ICE::NS, dtls });
     Session whiteboard(manager, peer);
     auto   *board = whiteboard.newContent(SXE::NS_SVG_WHITEBOARD, Origin::Both);

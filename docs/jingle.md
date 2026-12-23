@@ -168,7 +168,7 @@ flowchart LR
 
 ## Built-in native Jingle pieces
 
-Iris supplies file-transfer and RTP applications and three transport managers:
+Iris provides the following Jingle applications and transport profiles.
 
 | Implementation | Namespace | Relevant manager features |
 | --- | --- | --- |
@@ -187,8 +187,9 @@ be combined. `ProfileTransportSelector` checks the peer's advertised namespace a
 capabilities of a matching profile before creating an outgoing transport. An incoming offer
 is evaluated using its actual transport element. With no cached disco information, automatic
 selection returns no candidate. An explicit binding can still reuse an existing association
-or choose a locally supported transport directly. `Manager::availableTransports()` returns
-the local namespace list for callers that only need to enumerate wire formats.
+or choose a locally supported transport directly. Partial disco data does not prevent
+explicit use of a standalone transport such as IBB or SXE. `Manager::availableTransports()`
+returns the local namespace list for callers that only need to enumerate wire formats.
 
 ICE supplies connectivity for both profiles. Either `urn:xmpp:jingle:transports:ice:0` or
 `urn:xmpp:jingle:transports:ice-udp:1` can appear on the wire. Both profiles require
