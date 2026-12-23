@@ -183,10 +183,12 @@ Iris supplies file-transfer and RTP applications and three transport managers:
 
 An application requests the properties of one connection. `Manager::availableTransportProfiles()`
 matches them against each local profile separately. The features of different profiles cannot
-be combined. `NSTransportsList` checks the peer's advertised namespace and all additional
+be combined. `ProfileTransportSelector` checks the peer's advertised namespace and all additional
 capabilities of a matching profile before creating an outgoing transport. An incoming offer
-is evaluated using its actual transport element. `Manager::availableTransports()` returns the
-local namespace list for callers that only need to enumerate wire formats.
+is evaluated using its actual transport element. With no cached disco information, automatic
+selection returns no candidate. An explicit binding can still reuse an existing association
+or choose a locally supported transport directly. `Manager::availableTransports()` returns
+the local namespace list for callers that only need to enumerate wire formats.
 
 ICE supplies connectivity for both profiles. Either `urn:xmpp:jingle:transports:ice:0` or
 `urn:xmpp:jingle:transports:ice-udp:1` can appear on the wire. Both profiles require
@@ -197,7 +199,7 @@ The whiteboard can fall back to SXE messages. See the
 [shared ICE and DTLS architecture](jingle-rtp-design.md#ice-wire-profiles-and-security).
 
 `RTP::Manager::setTransportNamespaces()` lists transports from least to most
-preferred: `NSTransportsList` selects from the end and checks peer capabilities.
+preferred. The selector starts at the end and checks peer capabilities.
 To prefer `ice:0` with ICE-UDP compatibility fallback, use
 `{ ICE::NS_ICE_UDP, ICE::NS }`. Psi uses this order for new RTP calls.
 An accepted BUNDLE extension keeps the group's existing transport profile.

@@ -2499,7 +2499,7 @@ namespace XMPP { namespace Jingle { namespace ICE {
     //----------------------------------------------------------------
     // Manager
     //----------------------------------------------------------------
-    Manager::Manager(QObject *parent) : TransportManager(parent), d(new Private) { }
+    Manager::Manager(QObject *parent) : ProfiledTransportManager(parent), d(new Private) { }
 
     Manager::~Manager()
     {
@@ -2509,7 +2509,7 @@ namespace XMPP { namespace Jingle { namespace ICE {
         }
     }
 
-    static QList<TransportProfile> iceProfiles(TransportFeatures requested, const QString &ns)
+    QList<TransportProfile> Manager::profiles(TransportFeatures requested, const QString &ns) const
     {
         if (!Dtls::isSupported())
             return {};
@@ -2528,24 +2528,6 @@ namespace XMPP { namespace Jingle { namespace ICE {
         if (dataChannel.matches(requested))
             result.append(dataChannel);
 #endif
-        return result;
-    }
-
-    QList<TransportProfile> Manager::profiles(TransportFeatures requested, const QString &ns)
-    {
-        return iceProfiles(requested, ns);
-    }
-
-    bool Manager::canMakeConnection(TransportFeatures requested, const QString &ns)
-    {
-        return !iceProfiles(requested, ns).isEmpty();
-    }
-
-    TransportFeatures Manager::features() const
-    {
-        TransportFeatures result;
-        for (const auto &profile : iceProfiles({}, {}))
-            result |= profile.features;
         return result;
     }
 

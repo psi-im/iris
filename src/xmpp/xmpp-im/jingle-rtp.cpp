@@ -464,7 +464,7 @@ Application::Application(Pad *pad, const QString &name, Origin creator, Origin s
     _contentName       = name;
     _creator           = creator;
     _senders           = senders;
-    _transportSelector = std::make_unique<NSTransportsList>(
+    _transportSelector = std::make_unique<ProfileTransportSelector>(
         pad->session(), packetTransports(pad->session()->manager(), pad->transportNamespaces()));
     connect(pad, &Pad::mediaError, this, [this](const MediaError &error) {
         if (_state >= State::Finishing)

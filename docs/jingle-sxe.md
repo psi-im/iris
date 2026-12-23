@@ -127,7 +127,7 @@ data into `MaxChdataPerEdit` chunks.
   (`SXE::NS_CONNECTIONS`, proposed). The content creator offers a connection transport only to a
   peer with that feature; otherwise it offers the SXE transport as before. A responder accepts an
   offered connection transport.
-- The transport selector is an `NSTransportsList` over the SXE transport and the connection
+- The transport selector is a `ProfileTransportSelector` over the SXE transport and the connection
   transports; the content waits for its channel with
   `expectSingleConnection(MessageOriented | Reliable | Ordered | DataOriented)`. The content
   becomes active when the channel is ready.

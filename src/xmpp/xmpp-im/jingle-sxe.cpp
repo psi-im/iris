@@ -952,7 +952,7 @@ namespace XMPP { namespace Jingle { namespace SXE {
         const auto  session = pad->session();
         if (pad->session()->role() != creator || session->peerFeatures().test(NS_CONNECTIONS))
             transports += connectionTransports(session->manager());
-        _transportSelector.reset(new NSTransportsList(session, transports));
+        _transportSelector = std::make_unique<ProfileTransportSelector>(session, transports);
         d->connectionsAllowed = transports.size() > 1;
 
         d->document = new Document(this);

@@ -792,7 +792,7 @@ namespace XMPP { namespace Jingle { namespace FileTransfer {
                 remove(Reason::SecurityError, error);
         });
         auto *session = pad->session();
-        _transportSelector = std::make_unique<NSTransportsList>(
+        _transportSelector = std::make_unique<ProfileTransportSelector>(
             session, session->manager()->availableTransportProfiles(ConnectionFeatures));
     }
 

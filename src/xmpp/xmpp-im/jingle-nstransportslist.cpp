@@ -22,33 +22,10 @@
 
 namespace XMPP { namespace Jingle {
 
-    NSTransportsList::NSTransportsList(Session *session, const QStringList &transports) :
-        _session(session), _transports(transports)
-    {
-        for (const auto &ns : transports)
-            _profiles.append(TransportProfile { ns, {}, {} });
-    }
-
-    NSTransportsList::NSTransportsList(Session *session, const QList<TransportProfile> &profiles) :
-        _session(session), _profiles(profiles)
+    static bool matchesProfile(const QList<TransportProfile> &profiles, const QString &ns, const Features &peer)
     {
         for (const auto &profile : profiles) {
-            _transports.removeAll(profile.ns);
-            _transports.append(profile.ns);
-        }
-    }
-
-    bool NSTransportsList::peerSupports(const QString &ns, const Features &peer, bool explicitChoice) const
-    {
-        // A caller may explicitly offer a standalone transport (e.g. IBB)
-        // before disco completes. Layered profiles still need all dependencies.
-        const bool advertised = peer.test(ns);
-        for (const auto &profile : _profiles) {
-            if (profile.ns != ns)
-                continue;
-            if (explicitChoice && profile.requiredCaps.isEmpty())
-                return true;
-            if (advertised && peer.test(profile.requiredCaps))
+            if (profile.ns == ns && (peer.isEmpty() || peer.test(profile.requiredCaps)))
                 return true;
         }
         return false;
@@ -63,6 +40,12 @@ namespace XMPP { namespace Jingle {
 
     QPointer<Transport> NSTransportsList::getNextNSTransport(const QString &preferredNS)
     {
+        return selectTransport(preferredNS, nullptr);
+    }
+
+    QPointer<Transport> NSTransportsList::selectTransport(const QString &preferredNS,
+                                                         const QList<TransportProfile> *profiles)
+    {
         if (_transports.isEmpty()) {
             return QPointer<Transport>();
         }
@@ -74,7 +57,7 @@ namespace XMPP { namespace Jingle {
         const auto peer = _session->peerFeatures();
         do {
             const auto ns = _transports.at(idx);
-            if (peerSupports(ns, peer)) {
+            if (peer.test(ns) && (!profiles || matchesProfile(*profiles, ns, peer))) {
                 if (auto transport = _session->newOutgoingTransport(ns))
                     return transport;
             }
@@ -109,13 +92,38 @@ namespace XMPP { namespace Jingle {
     {
         if (!newer || !canReplace(old, newer))
             return false;
-        // A remote offer is negotiated from its actual transport element.
-        // Recheck local choices too, including reuse of a previous transport.
-        if (newer->isLocal() && newer->pad()->manager()
-            && !peerSupports(newer->pad()->ns(), _session->peerFeatures(), true))
-            return false;
         _transports.removeAll(newer->pad()->ns());
         return true;
+    }
+
+    ProfileTransportSelector::ProfileTransportSelector(Session *session, const QList<TransportProfile> &profiles) :
+        NSTransportsList(session, {}), profiles_(profiles)
+    {
+        for (const auto &profile : profiles) {
+            _transports.removeAll(profile.ns);
+            _transports.append(profile.ns);
+        }
+    }
+
+    QPointer<Transport> ProfileTransportSelector::getNextTransport() { return selectTransport({}, &profiles_); }
+
+    QPointer<Transport> ProfileTransportSelector::getAlikeTransport(QPointer<Transport> alike)
+    {
+        return selectTransport(alike->pad()->ns(), &profiles_);
+    }
+
+    bool ProfileTransportSelector::canReplace(QPointer<Transport> old, QPointer<Transport> newer)
+    {
+        // A remembered namespace is only a preference. Recheck it against
+        // current disco. Explicit bindings can also be negotiated directly
+        // (e.g. an existing BUNDLE association) when no disco is available.
+        if (!TransportSelector::canReplace(old, newer))
+            return false;
+        if (newer->isRemote() || !newer->pad()->manager())
+            return true;
+        const auto peer = _session->peerFeatures();
+        const auto ns   = newer->pad()->ns();
+        return (peer.isEmpty() || peer.test(ns)) && matchesProfile(profiles_, ns, peer);
     }
 
 }}

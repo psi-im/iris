@@ -404,7 +404,7 @@ namespace Jingle {
         TransportManagerPad *transportPad(Session       *session,
                                           const QString &ns); // allocates new pad on transport manager
         QList<TransportProfile> availableTransportProfiles(TransportFeatures features) const;
-        QStringList          availableTransports(const TransportFeatures &features = TransportFeatures()) const;
+        QStringList             availableTransports(const TransportFeatures &features = TransportFeatures()) const;
 
         QStringList discoFeatures() const;
 

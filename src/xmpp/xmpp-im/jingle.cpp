@@ -1086,8 +1086,12 @@ namespace XMPP { namespace Jingle {
     QList<TransportProfile> Manager::availableTransportProfiles(TransportFeatures features) const
     {
         QList<TransportProfile> result;
-        for (auto const &[ns, manager] : d->transportManagers)
-            result += manager->profiles(features, ns);
+        for (auto const &[ns, manager] : d->transportManagers) {
+            if (auto *provider = dynamic_cast<ProfiledTransportManager *>(manager.data()))
+                result += provider->profiles(features, ns);
+            else if (manager->canMakeConnection(features, ns))
+                result.append(TransportProfile { ns, manager->features(), {} });
+        }
         std::stable_sort(result.begin(), result.end(), [](const auto &a, const auto &b) {
             return int(a.features) < int(b.features);
         });

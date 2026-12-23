@@ -32,17 +32,19 @@ static void setPeerFeatures(Client &client, const Jid &peer, const QStringList &
     client.capsManager()->updateCaps(peer, caps);
 }
 
-template<typename Transports> static QString selectTransport(Session &session, const Transports &transports)
+static QString selectTransport(Session &session, const QList<TransportProfile> &transports)
 {
     // NSTransportsList prefers the last namespace in the list.
-    NSTransportsList selector(&session, transports);
-    const auto       transport = selector.getNextTransport();
+    ProfileTransportSelector selector(&session, transports);
+    const auto               transport = selector.getNextTransport();
     return transport ? transport->pad()->ns() : QString();
 }
 
 static QString selectIceProfile(Session &session)
 {
-    return selectTransport(session, QStringList { ICE::NS_ICE_UDP, ICE::NS });
+    NSTransportsList selector(&session, { ICE::NS_ICE_UDP, ICE::NS });
+    const auto       transport = selector.getNextTransport();
+    return transport ? transport->pad()->ns() : QString();
 }
 
 static QString chooseFileTransport(Client &client, const Jid &peer, const QStringList &features)
@@ -94,6 +96,8 @@ int main(int argc, char **argv)
     check(manager->availableTransportProfiles(data | live).isEmpty(),
           "capabilities from different ICE connections were combined into a single profile");
 
+    check(selectTransport(session, files).isEmpty() && selectTransport(session, media).isEmpty(),
+          "automatic selection accepted an unknown peer profile");
     setPeerFeatures(client, peer, { dtls, sctp });
     check(selectTransport(session, files).isEmpty(), "DataChannel selected without an ICE transport");
     for (const auto &ns : { ICE::NS, ICE::NS_ICE_UDP }) {
