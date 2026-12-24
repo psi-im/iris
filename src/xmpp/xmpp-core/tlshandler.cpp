@@ -385,9 +385,17 @@ void QCATLSHandler::startClient(const QString &host)
 {
     d->state = 0;
     d->err   = -1;
-    if (d->internalHostMatch)
+    // QCA also uses the verification name for SNI. Both Direct TLS and
+    // STARTTLS receive the JID domain here, independently of the SRV target.
+    if (d->internalHostMatch) {
         d->host = host;
-    d->tls->startClient(d->internalHostMatch ? QString() : host);
+        // RFC 6066 excludes IP literals from the server_name extension.
+        if (host.startsWith(QLatin1Char('[')) || !QHostAddress(host).isNull()) {
+            d->tls->startClient(QString());
+            return;
+        }
+    }
+    d->tls->startClient(host);
 }
 
 void QCATLSHandler::write(const QByteArray &a) { d->tls->write(a); }
