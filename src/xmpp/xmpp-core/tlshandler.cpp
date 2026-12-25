@@ -46,7 +46,7 @@ static bool matchesXmppService(const QCA::CertificateChain &chain, QString host)
     const auto domain = QString::fromLatin1(QUrl::toAce(host));
     if (domain.isEmpty())
         return false;
-#ifdef QCA_HAS_SERVICE_IDENTITY
+#if QCA_VERSION >= QCA_VERSION_CHECK(3, 5, 4)
     // XEP-0368 uses the same service identity for Direct TLS and STARTTLS.
     if (cert.matchesServiceIdentity(domain, QStringLiteral("_xmpp-client")))
         return true;
@@ -156,7 +156,7 @@ void QCATLSHandler::startClient(const QString &host)
     // STARTTLS receive the JID domain here, independently of the SRV target.
     if (d->internalHostMatch) {
         d->host = host;
-#ifdef QCA_HAS_CLIENT_ALPN
+#if QCA_VERSION >= QCA_VERSION_CHECK(3, 5, 4)
         // Optional on providers that lack ALPN support.
         d->tls->setApplicationProtocols({QByteArrayLiteral("xmpp-client")});
 #endif

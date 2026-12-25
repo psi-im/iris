@@ -551,9 +551,6 @@ static void exerciseXmppSni()
         return;
     }
     QCA::TLS tls(nullptr, provider);
-#ifdef QCA_HAS_CLIENT_ALPN
-    const bool supportsAlpn = tls.setApplicationProtocols({});
-#endif
     QCATLSHandler handler(&tls);
     handler.setXMPPCertCheck(true);
     QByteArray hello;
@@ -574,8 +571,8 @@ static void exerciseXmppSni()
     stream << quint16(0) << quint16(domain.size() + 5) << quint16(domain.size() + 3) << quint8(0)
            << quint16(domain.size());
     extension += domain;
-#ifdef QCA_HAS_CLIENT_ALPN
-    if (supportsAlpn)
+#if QCA_VERSION >= QCA_VERSION_CHECK(3, 5, 4)
+    if (tls.supportsFeature(QCA::TLSFeature::ClientALPN))
         check(hello.contains(QByteArray::fromHex("0010000e000c0b") + "xmpp-client"), "Missing XMPP client ALPN");
 #endif
     check(hello.contains(extension), "XMPP certificate checking suppressed the service domain in TLS SNI");
