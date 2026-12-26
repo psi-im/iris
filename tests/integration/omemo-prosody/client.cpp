@@ -258,7 +258,7 @@ public:
               jid.full() + QStringLiteral(" Carbons"));
     }
 
-    void send(const Endpoint &recipient, const QString &profile, const QString &id)
+    void send(const Endpoint &recipient, const QString &profile, const QString &id, bool requestReceipt = false)
     {
         Message message;
         message.setType(Message::Type::Chat);
@@ -266,6 +266,8 @@ public:
         message.setTo(recipient.jid);
         message.setId(id);
         message.setBody(QStringLiteral("Integration text ") + id);
+        if (requestReceipt)
+            message.setMessageReceipt(ReceiptRequest);
         EncryptionContext context;
         context.recipients = { recipient.jid.withResource({}) };
         context.options.insert(QStringLiteral("omemoProtocol"), profile);
@@ -497,9 +499,27 @@ int main(int argc, char **argv)
     // A second resource of the same account is a real recipient.
     phone.carbons(false);
     const auto note = QStringLiteral("ci-omemo-self-note");
-    desktop.send(phone, profile, note);
+    desktop.send(phone, profile, note, protocol == OmemoProtocol::Omemo2);
     phone.expect(note, Forwarding::ForwardedNone);
     desktop.expectRecipients(note, { phoneId }, { desktopId, tabletId });
+    if (protocol == OmemoProtocol::Omemo2) {
+        const auto incoming = phone.messages.value(note).first().displayMessage();
+        require(incoming.messageReceipt() == ReceiptRequest, QStringLiteral("Missing receipt request"));
+        Message receipt(incoming.from());
+        receipt.setFrom(phone.jid);
+        receipt.setType(Message::Type::Chat);
+        receipt.setId(QStringLiteral("ci-omemo-self-receipt"));
+        receipt.setMessageReceipt(ReceiptReceived);
+        receipt.setMessageReceiptId(incoming.id());
+        EncryptionContext replyContext;
+        replyContext.recipients = { aliceBare };
+        replyContext.options.insert(QStringLiteral("omemoProtocol"), profile);
+        succeeded(phone.client.sendMessageEncrypted(receipt, OmemoEncryption::methodId(), replyContext), receipt.id());
+        await(&desktop, &Endpoint::changed, [&] { return desktop.messages.contains(receipt.id()); }, receipt.id());
+        const auto result = desktop.messages.value(receipt.id()).first().displayMessage();
+        require(result.wasEncrypted() && result.messageReceipt() == ReceiptReceived && result.messageReceiptId() == note,
+                QStringLiteral("Incorrect encrypted receipt for self-message"));
+    }
 
     // Bob has no other devices. An unsuccessful send must never expose the body.
     Message single(bob.jid.withResource({}));
