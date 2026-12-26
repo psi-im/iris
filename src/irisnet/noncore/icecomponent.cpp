@@ -267,7 +267,7 @@ public:
             tcpTurn->start(config.stunRelayTcpAddr);
 
             if (debugLevel >= DL_Info)
-                emit q->debugLine(QLatin1String("starting TURN transport with server ") + config.stunRelayTcpAddr
+                emit q->debugLine(QLatin1String("starting TURN over TCP with server ") + config.stunRelayTcpAddr
                                   + " for component " + QString::number(id));
         }
 
@@ -770,7 +770,14 @@ private slots:
 
         tcpTurn->disconnect(this);
         tcpTurn.reset();
-        tryGatheringComplete();
+        // A TCP server can disconnect instead of acknowledging Refresh(0).
+        // The stream is already gone, so no stopped signal will follow.
+        if (stopping)
+            tryStopped();
+        else if (gatheringComplete)
+            emit q->tcpRelayLost();
+        else
+            tryGatheringComplete();
     }
 
     void tt_debugLine(const QString &line) { emit q->debugLine(line); }
