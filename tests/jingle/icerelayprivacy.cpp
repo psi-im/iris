@@ -178,8 +178,8 @@ static void gather(bool expose, bool trickle, bool reject, bool tcp = false)
     Ice176 ice;
     ice.setLocalAddresses({ Ice176::LocalAddress { QHostAddress::LocalHost } });
     ice.setComponentCount(1);
-    ice.setAllowIpExposure(tcp || expose);
-    ice.setTurnTcpOnly(tcp);
+    ice.setAllowIpExposure(expose);
+    ice.setUseStunRelayUdp(!tcp);
     bool failed = false;
     QObject::connect(&ice, &Ice176::error, [&](Ice176::Error) { failed = true; });
     Ice176::Features features = trickle ? Ice176::Features(Ice176::Trickle) : Ice176::Features();
@@ -202,6 +202,8 @@ static void gather(bool expose, bool trickle, bool reject, bool tcp = false)
     bool stopped = false;
     QObject::connect(&ice, &Ice176::stopped, [&] { stopped = true; });
     ice.start(Ice176::Initiator);
+    // Check before deferred transport startup reparents the bound sockets.
+    check(ice.findChildren<QUdpSocket *>().isEmpty() == tcp, "Unexpected UDP socket allocation");
     check(until([&] { return server.allocations || ice.isLocalGatheringComplete(); }),
           "No TURN allocation was requested");
     check(server.allocations == 1, "ICE completed gathering without starting TURN");
@@ -246,11 +248,41 @@ static void gather(bool expose, bool trickle, bool reject, bool tcp = false)
     check(until([&] { return stopped; }), "ICE did not release its TURN allocation");
 }
 
+static void silentUdpService()
+{
+    TurnServer tcp(true);
+    QUdpSocket silent;
+    check(silent.bind(QHostAddress(QHostAddress::LocalHost), 0), "Cannot bind silent UDP endpoint");
+    Ice176 ice;
+    ice.setComponentCount(1);
+    ice.setAllowIpExposure(false);
+    ice.setLocalFeatures(Ice176::Trickle);
+    ice.setLocalAddresses({ Ice176::LocalAddress { QHostAddress::LocalHost } });
+    ice.setStunRelayUdpService(QHostAddress::LocalHost, silent.localPort(), "test-user", QCA::SecureArray("test-password"));
+    ice.setStunRelayTcpService(tcp.address().addr, tcp.address().port, "test-user", QCA::SecureArray("test-password"));
+    bool relay = false, stopped = false;
+    QObject::connect(&ice, &Ice176::stopped, [&] { stopped = true; });
+    QObject::connect(&ice, &Ice176::localCandidatesReady, [&](const QList<Ice176::Candidate> &batch) {
+        for (const auto &c : batch) {
+            check(c.type == "relay" && c.ip == TurnServer::relay().addr, "Unexpected direct candidate");
+            relay = true;
+        }
+    });
+    ice.start(Ice176::Initiator);
+    check(until([&] { return silent.hasPendingDatagrams() && tcp.allocations; }), "TURN attempts did not overlap");
+    tcp.complete(false);
+    check(until([&] { return relay; }), "TCP relay blocked by silent UDP service");
+    check(!ice.isLocalGatheringComplete(), "UDP allocation should still be pending");
+    ice.stop();
+    check(until([&] { return stopped; }), "Stopping with pending UDP allocation timed out");
+}
+
 static void missingTcpService()
 {
     TurnServer udp(false);
     Ice176 ice;
-    ice.setTurnTcpOnly(true);
+    ice.setAllowIpExposure(false);
+    ice.setUseStunRelayUdp(false);
     ice.setComponentCount(1);
     ice.setLocalAddresses({ Ice176::LocalAddress { QHostAddress::LocalHost } });
     ice.setStunRelayUdpService(udp.address().addr, udp.address().port, "test-user", QCA::SecureArray("test-password"));
@@ -268,6 +300,7 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     QCA::Initializer qca;
     missingTcpService();
+    silentUdpService();
     gather(true, true, false);
     gather(false, true, false);
     gather(false, false, false);

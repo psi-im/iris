@@ -149,9 +149,6 @@ namespace Jingle { namespace ICE {
         void setExternalAddress(const QString &host);
         void setSelfAddress(const QHostAddress &addr);
         void setAllowIpExposure(bool allow);
-        // For new sessions, use only TURN over TCP. The peer-facing relay remains UDP.
-        // Requires a TCP TURN service. No direct or UDP fallback on failure.
-        void setTurnTcpOnly(bool enabled);
         // Request temporary NAT-PMP mappings for passive ICE-TCP listeners (default off).
         void setTcpPortMappingEnabled(bool enabled);
         void setStunBindService(const QString &host, int port);

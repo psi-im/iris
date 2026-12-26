@@ -248,7 +248,6 @@ public:
     Features                                remoteFeatures;
     Features                                localFeatures;
     bool                                    allowIpExposure            = true;
-    bool                                    turnTcpOnly                = false;
     bool                                    useLocal                   = true;
     bool                                    useStunBind                = true;
     bool                                    useStunRelayUdp            = true;
@@ -329,12 +328,20 @@ public:
     void stunRemoved(AbstractStunDisco::Service::Ptr) { }
     void stunDiscoFinished() { }
 
+    bool needsUdpSockets() const
+    {
+        // STUN binding is tied to local candidates. TURN over UDP can still
+        // use a private socket when direct addresses must not be advertised.
+        return (useLocal && allowIpExposure)
+            || (useStunRelayUdp && stunRelayUdpAddr.isValid() && !stunRelayUdpUser.isEmpty());
+    }
+
     void start()
     {
         Q_ASSERT(state == Stopped);
 
         state = Starting;
-        if ((localFeatures & Tcp) && !turnTcpOnly && allowIpExposure && useLocal)
+        if ((localFeatures & Tcp) && allowIpExposure && useLocal)
             localFeatures &= ~Features(AggressiveNomination); // RFC 6544 section 8
 
         localUser = IceAgent::randomCredential(4);
@@ -352,7 +359,7 @@ public:
             useStunBind = false;
 
         QList<QUdpSocket *> socketList;
-        if (!turnTcpOnly && portReserver)
+        if (useLocal && allowIpExposure && portReserver)
             // list size = componentCount * number of interfaces
             socketList = portReserver->borrowSockets(componentCount, this);
 
@@ -369,7 +376,7 @@ public:
             connect(c.ic, &IceComponent::candidateRemoved, this, &Private::ic_candidateRemoved);
             connect(c.ic, &IceComponent::localFinished, this, &Private::ic_localFinished);
             connect(c.ic, &IceComponent::gatheringComplete, this, &Private::ic_gatheringComplete);
-            if (turnTcpOnly) {
+            if (!needsUdpSockets()) {
                 connect(c.ic, &IceComponent::tcpRelayLost, this, [this] {
                     if (state == Stopping || state == Stopped)
                         return;
@@ -383,7 +390,7 @@ public:
             c.ic->setClientSoftwareNameAndVersion("Iris");
             c.ic->setProxy(proxy);
             // A TCP allocation does not need a UDP interface or a reserved port.
-            if (!turnTcpOnly) {
+            if (needsUdpSockets()) {
                 if (portReserver)
                     c.ic->setPortReserver(portReserver);
                 c.ic->setLocalAddresses(localAddrs);
@@ -1236,7 +1243,7 @@ private:
         out.tcpType  = cc.info->tcpType;
         out.protocol = out.tcpType.isEmpty() ? QStringLiteral("udp") : QStringLiteral("tcp");
         // RFC 8445 Section 5.3 permits omitting related addresses for privacy.
-        if (!turnTcpOnly && allowIpExposure && cc.info->type != IceComponent::HostType) {
+        if (allowIpExposure && cc.info->type != IceComponent::HostType) {
             out.rel_addr = cc.info->related.addr;
             out.rel_addr.setScopeId(QString());
             out.rel_port = cc.info->related.port;
@@ -1658,7 +1665,7 @@ private slots:
         localGatheringComplete = true;
         // Without an allocation there is no socket for a peer-reflexive check.
         // Each component has at most one TCP allocation.
-        if (turnTcpOnly && (state == Starting || state == Started)
+        if (!needsUdpSockets() && (state == Starting || state == Started)
             && std::count_if(localCandidates.cbegin(), localCandidates.cend(), [](const auto &candidate) {
                    return candidate.info->type == IceComponent::RelayedType;
                }) != componentCount) {
@@ -1913,12 +1920,6 @@ void Ice176::setStunRelayTcpService(const QHostAddress &addr, quint16 port, cons
 }
 
 void Ice176::setAllowIpExposure(bool enabled) { d->allowIpExposure = enabled; }
-
-void Ice176::setTurnTcpOnly(bool enabled)
-{
-    Q_ASSERT(d->state == Private::Stopped);
-    d->turnTcpOnly = enabled;
-}
 
 void Ice176::setStunDiscoverer(AbstractStunDisco *discoverer)
 {

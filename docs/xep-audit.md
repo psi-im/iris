@@ -535,7 +535,7 @@ ice:0 UDP and active/passive ICE-TCP, trickle handling and DTLS/SCTP integration
 
 **Evidence / follow-up:** `jingle-ice.cpp` handles `tcptype` for XEP-0371. The legacy XEP-0176 transport stays UDP-only. `tests/jingle/icetcp.cpp` covers direct connectivity checks, nomination, RFC 4571 framing and UDP preference. TURN over TCP still exposes a UDP relay candidate. A complete peer restart workflow has not been verified.
 
-Direct TCP is enabled for XEP-0371 when local address exposure is permitted and TURN-only mode is off. Low-level callers opt in with `Ice176::Tcp`. Passive candidates use an ephemeral listening port. Active candidates advertise port 9 and connect from an ephemeral port. Direct connections require a reachable listener on at least one side.
+Direct TCP is enabled for XEP-0371 when local address exposure is permitted. Low-level callers opt in with `Ice176::Tcp`. Passive candidates use an ephemeral listening port. Active candidates advertise port 9 and connect from an ephemeral port. Direct connections require a reachable listener on at least one side.
 
 To request temporary IPv4 TCP port mappings, enable `Jingle::ICE::Manager::setTcpPortMappingEnabled(true)` before starting a session (low-level flag `Ice176::TcpPortMapping` together with `Ice176::Tcp`). This is off by default. Gateway discovery targets Linux desktop and Windows, skips VPN interfaces and requires a private IPv4 address on the default gateway's local network. The NAT-PMP client requests a 120-second lease, renews it halfway through and requests deletion when the listener closes. An unsupported gateway leaves the regular candidates available. A mapping on the local router cannot guarantee inbound connectivity through upstream NAT.
 
