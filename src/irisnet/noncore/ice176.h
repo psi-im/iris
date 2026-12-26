@@ -113,9 +113,6 @@ public:
     void setUseStunRelayUdp(bool enabled);
     void setUseStunRelayTcp(bool enabled);
     void setAllowIpExposure(bool enabled);
-    // For new sessions, use only TURN over TCP. The peer-facing relay remains UDP.
-    // Requires a TCP TURN service. No direct or UDP fallback on failure.
-    void setTurnTcpOnly(bool enabled);
     void setStunDiscoverer(AbstractStunDisco *discoverer);
 
     void setComponentCount(int count);

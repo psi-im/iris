@@ -305,7 +305,6 @@ namespace XMPP { namespace Jingle { namespace ICE {
         // below is allowed to depend on one Transport::Private surviving.
         int               basePort        = -1;
         bool              allowIpExposure = true;
-        bool              turnTcpOnly     = false;
         QHostAddress      selfAddr;
         TurnClient::Proxy stunProxy;
 
@@ -628,7 +627,6 @@ namespace XMPP { namespace Jingle { namespace ICE {
         QString      extHost;
         QHostAddress selfAddr;
         bool         allowIpExposure = true;
-        bool         turnTcpOnly     = false;
 
         QString stunBindHost;
         int     stunBindPort = 0;
@@ -783,7 +781,7 @@ namespace XMPP { namespace Jingle { namespace ICE {
             strList.append(host.toString());
         }
 
-        if (!runtime->turnTcpOnly && runtime->basePort != -1) {
+        if (runtime->allowIpExposure && runtime->basePort != -1) {
             network->portReserver = new UdpPortReserver(network);
             network->portReserver->setAddresses(listenAddrs);
             network->portReserver->setPorts(runtime->basePort, 4);
@@ -799,7 +797,6 @@ namespace XMPP { namespace Jingle { namespace ICE {
         network->ice             = ice;
         const auto iceGeneration = ++network->generation.iceGeneration;
         ice->setAllowIpExposure(runtime->allowIpExposure);
-        ice->setTurnTcpOnly(runtime->turnTcpOnly);
 
         auto currentIce = [network, ice, iceGeneration]() {
             return network->ice == ice && network->generation.iceGeneration == iceGeneration;
@@ -936,8 +933,7 @@ namespace XMPP { namespace Jingle { namespace ICE {
         if (!runtime->stunRelayTcpAddr.isNull() && !runtime->stunRelayTcpUser.isEmpty())
             ice->setStunRelayTcpService(runtime->stunRelayTcpAddr, runtime->stunRelayTcpPort, runtime->stunRelayTcpUser,
                                         runtime->stunRelayTcpPass.toUtf8());
-        if (!runtime->turnTcpOnly)
-            ice->setStunDiscoverer(pad->session()->manager()->client()->stunDiscoManager()->createMonitor());
+        ice->setStunDiscoverer(pad->session()->manager()->client()->stunDiscoManager()->createMonitor());
 
         ice->setComponentCount(network->components.count());
         // XEP-0371 carries the RFC 8445 ice2 option, so it can enable
@@ -1402,7 +1398,6 @@ namespace XMPP { namespace Jingle { namespace ICE {
             auto manager              = dynamic_cast<Manager *>(q->pad()->manager())->d.get();
             runtime->basePort         = manager->basePort;
             runtime->allowIpExposure  = manager->allowIpExposure;
-            runtime->turnTcpOnly      = manager->turnTcpOnly;
             runtime->selfAddr         = manager->selfAddr;
             runtime->stunProxy        = manager->stunProxy;
             runtime->stunBindPort     = manager->stunBindPort;
@@ -1465,15 +1460,14 @@ namespace XMPP { namespace Jingle { namespace ICE {
                               resolve.emplace_back(host, std::ref(address));
                           }
                       };
-                      if (!runtime->turnTcpOnly && !usable(runtime->stunBindAddr, runtime->stunBindPort)
-                          && !manualStunHost.isEmpty() && manualStunPort > 0) {
+                      if (!usable(runtime->stunBindAddr, runtime->stunBindPort) && !manualStunHost.isEmpty()
+                          && manualStunPort > 0) {
                           runtime->stunBindAddr = QHostAddress();
                           runtime->stunBindPort = manualStunPort;
                           setManualHost(manualStunHost, runtime->stunBindAddr);
                       }
-                      if (!runtime->turnTcpOnly
-                          && (!usable(runtime->stunRelayUdpAddr, runtime->stunRelayUdpPort)
-                              || runtime->stunRelayUdpUser.isEmpty())
+                      if ((!usable(runtime->stunRelayUdpAddr, runtime->stunRelayUdpPort)
+                           || runtime->stunRelayUdpUser.isEmpty())
                           && !manualTurnUdpHost.isEmpty() && manualTurnUdpPort > 0 && !manualTurnUdpUser.isEmpty()) {
                           runtime->stunRelayUdpAddr = QHostAddress();
                           runtime->stunRelayUdpPort = manualTurnUdpPort;
@@ -1491,7 +1485,7 @@ namespace XMPP { namespace Jingle { namespace ICE {
                           setManualHost(manualTurnTcpHost, runtime->stunRelayTcpAddr);
                       }
                       // Preserve the legacy external-address override when discovery provides no usable service.
-                      if (!runtime->turnTcpOnly && !discoveredUsable && !externalHost.isEmpty())
+                      if (!discoveredUsable && !externalHost.isEmpty())
                           setManualHost(externalHost, runtime->extAddr);
 
                       if (resolve.empty())
@@ -1514,9 +1508,6 @@ namespace XMPP { namespace Jingle { namespace ICE {
                         ExternalService::Ptr turnUdp;
                         ExternalService::Ptr turnTcp;
                         for (const auto &service : services) {
-                            if (runtime->turnTcpOnly && (service->type != QLatin1String("turn")
-                                                         || service->transport != QLatin1String("tcp")))
-                                continue;
                             if (service->type == QLatin1String("stun")
                                 && (service->transport.isEmpty() || service->transport == QLatin1String("udp")))
                                 stun = service;
@@ -2567,8 +2558,6 @@ namespace XMPP { namespace Jingle { namespace ICE {
     void Manager::setExternalAddress(const QString &host) { d->extHost = host; }
 
     void Manager::setSelfAddress(const QHostAddress &addr) { d->selfAddr = addr; }
-
-    void Manager::setTurnTcpOnly(bool enabled) { d->turnTcpOnly = enabled; }
 
     void Manager::setAllowIpExposure(bool allow) { d->allowIpExposure = allow; }
 
