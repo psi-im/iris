@@ -93,7 +93,8 @@ namespace XMPP { namespace Jingle { namespace ICE {
         // c.rem_port = e.attribute("rem-port").toInt();
         c.type = e.attribute("type");
 
-        // TODO tcptype
+        if (c.protocol == QLatin1String("tcp"))
+            c.tcpType = e.attribute("tcptype");
 
         return c;
     }
@@ -115,6 +116,8 @@ namespace XMPP { namespace Jingle { namespace ICE {
         e.setAttribute("port", QString::number(c.port));
         e.setAttribute("priority", QString::number(c.priority));
         e.setAttribute("protocol", c.protocol);
+        if (c.protocol == QLatin1String("tcp"))
+            e.setAttribute("tcptype", c.tcpType);
         if (!c.rel_addr.isNull())
             e.setAttribute("rel-addr", wireAddress(c.rel_addr));
         if (c.rel_port != -1)
@@ -245,6 +248,9 @@ namespace XMPP { namespace Jingle { namespace ICE {
             QString candTag(QStringLiteral("candidate"));
             for (e = el.firstChildElement(candTag); !e.isNull(); e = e.nextSiblingElement(candTag)) {
                 auto c = elementToCandidate(e);
+                if (c.protocol == QLatin1String("tcp") && c.tcpType != QLatin1String("active")
+                    && c.tcpType != QLatin1String("passive"))
+                    continue;
                 if (!c.component || c.type.isEmpty())
                     throw std::runtime_error("invalid candidate");
                 ;
@@ -306,6 +312,7 @@ namespace XMPP { namespace Jingle { namespace ICE {
         int               basePort        = -1;
         bool              allowIpExposure = true;
         bool              turnTcpOnly     = false;
+        bool         tcpPortMapping  = false;
         QHostAddress      selfAddr;
         TurnClient::Proxy stunProxy;
 
@@ -629,6 +636,7 @@ namespace XMPP { namespace Jingle { namespace ICE {
         QHostAddress selfAddr;
         bool         allowIpExposure = true;
         bool         turnTcpOnly     = false;
+        bool         tcpPortMapping  = false;
 
         QString stunBindHost;
         int     stunBindPort = 0;
@@ -946,6 +954,11 @@ namespace XMPP { namespace Jingle { namespace ICE {
         Ice176::Features localFeatures = Ice176::Trickle;
         if (pad->ns() == NS)
             localFeatures |= Ice176::NotNominatedData;
+        if (pad->ns() == NS && runtime->allowIpExposure && !runtime->turnTcpOnly) {
+            localFeatures |= Ice176::Tcp;
+            if (runtime->tcpPortMapping)
+                localFeatures |= Ice176::TcpPortMapping;
+        }
         ice->setLocalFeatures(localFeatures);
         runtime->applyRemoteCandidates();
         if (runtime->remoteGatheringComplete)
@@ -1403,6 +1416,7 @@ namespace XMPP { namespace Jingle { namespace ICE {
             runtime->basePort         = manager->basePort;
             runtime->allowIpExposure  = manager->allowIpExposure;
             runtime->turnTcpOnly      = manager->turnTcpOnly;
+            runtime->tcpPortMapping   = manager->tcpPortMapping;
             runtime->selfAddr         = manager->selfAddr;
             runtime->stunProxy        = manager->stunProxy;
             runtime->stunBindPort     = manager->stunBindPort;
@@ -2567,6 +2581,8 @@ namespace XMPP { namespace Jingle { namespace ICE {
     void Manager::setExternalAddress(const QString &host) { d->extHost = host; }
 
     void Manager::setSelfAddress(const QHostAddress &addr) { d->selfAddr = addr; }
+
+    void Manager::setTcpPortMappingEnabled(bool enabled) { d->tcpPortMapping = enabled; }
 
     void Manager::setTurnTcpOnly(bool enabled) { d->turnTcpOnly = enabled; }
 

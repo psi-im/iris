@@ -23,6 +23,7 @@
 #include "iceagent.h"
 #include "icecomponent.h"
 #include "icelocaltransport.h"
+#include "icetcptransport.h"
 #include "stunbinding.h"
 #include "stunmessage.h"
 #include "stuntransaction.h"
@@ -333,6 +334,8 @@ public:
         Q_ASSERT(state == Stopped);
 
         state = Starting;
+        if ((localFeatures & Tcp) && !turnTcpOnly && allowIpExposure && useLocal)
+            localFeatures &= ~Features(AggressiveNomination); // RFC 6544 section 8
 
         localUser = IceAgent::randomCredential(4);
         localPass = IceAgent::randomCredential(22);
@@ -393,6 +396,7 @@ public:
             if (stunRelayTcpAddr.isValid())
                 c.ic->setStunRelayTcpService(stunRelayTcpAddr, stunRelayTcpUser, stunRelayTcpPass);
 
+            c.ic->setTcpEnabled(localFeatures.testFlag(Tcp), localFeatures.testFlag(TcpPortMapping));
             c.ic->setUseLocal(useLocal && allowIpExposure);
             c.ic->setUseStunBind(useStunBind && allowIpExposure);
             c.ic->setUseStunRelayUdp(useStunRelayUdp);
@@ -475,12 +479,21 @@ public:
     {
         QList<IceComponent::CandidateInfo::Ptr> remoteCandidates;
         for (const Candidate &c : list) {
+            const bool tcp = c.protocol == QLatin1String("tcp");
+            if (tcp) {
+                if ((c.tcpType != QLatin1String("active") && c.tcpType != QLatin1String("passive"))
+                    || c.port < 1 || c.port > 65535 || c.ip.isNull() || c.ip.isMulticast()
+                    || c.ip == QHostAddress::AnyIPv4 || c.ip == QHostAddress::AnyIPv6 || c.ip == QHostAddress::Broadcast)
+                    continue;
+            } else if ((!c.protocol.isEmpty() && c.protocol != QLatin1String("udp")) || !c.tcpType.isEmpty())
+                continue;
             const int candidateType = string_to_candidateType(c.type);
             if (candidateType < 0) {
                 iceDebug("Ignoring remote ICE candidate with unsupported type: %s", qPrintable(c.type));
                 continue;
             }
             auto ci       = IceComponent::CandidateInfo::Ptr::create();
+            ci->tcpType   = c.tcpType;
             ci->addr.addr = c.ip;
             ci->addr.addr.setScopeId(QString());
             ci->addr.port   = c.port;
@@ -499,7 +512,7 @@ public:
             // find remote prflx with same addr. we have to update them instead adding new one. RFC8445 7.3.1.3
             auto it = std::find_if(this->remoteCandidates.begin(), this->remoteCandidates.end(),
                                    [&](IceComponent::CandidateInfo::Ptr rc) {
-                                       return ci->addr == rc->addr && ci->componentId == rc->componentId
+                                       return *ci == *rc
                                            && rc->type == IceComponent::PeerReflexiveType;
                                    });
             if (it != this->remoteCandidates.end()) {
@@ -536,6 +549,10 @@ public:
     QSharedPointer<CandidatePair> makeCandidatesPair(IceComponent::CandidateInfo::Ptr lc,
                                                      IceComponent::CandidateInfo::Ptr rc)
     {
+        if (lc->tcpType.isEmpty() != rc->tcpType.isEmpty()
+            || (!lc->tcpType.isEmpty() && (lc->tcpType == rc->tcpType
+                || (rc->addr.addr.isLoopback() && !lc->addr.addr.isLoopback()))))
+            return {};
         if (lc->componentId != rc->componentId)
             return {};
 
@@ -604,6 +621,7 @@ public:
             for (int i = n - 1; i >= 0; --i) {
                 // RFC8445 says to use base only for reflexive. but base is set properly for host and relayed too.
                 if (pair->local->componentId == checkList.pairs[i]->local->componentId
+                    && pair->local->tcpType == checkList.pairs[i]->local->tcpType
                     && pair->local->base == checkList.pairs[i]->local->base
                     && pair->remote->addr == checkList.pairs[i]->remote->addr) {
 
@@ -672,7 +690,7 @@ public:
         pair->foundation = pair->local->foundation + pair->remote->foundation;
         pair->state      = PInProgress;
 
-        int at = findLocalCandidate(pair->local->addr);
+        int at = findLocalCandidate(pair->local);
         Q_ASSERT(at != -1);
 
         auto &lc = localCandidates[at];
@@ -686,13 +704,14 @@ public:
             pair->pool->disconnect(this);
 
         // read comment to the pool member how wrong it is
-        pair->pool = StunTransactionPool::Ptr::create(StunTransaction::Udp);
+        pair->pool = StunTransactionPool::Ptr::create(pair->local->tcpType.isEmpty() ? StunTransaction::Udp
+                                                                                     : StunTransaction::Tcp);
         connect(pair->pool.data(), &StunTransactionPool::outgoingMessage, this,
                 [this, weakPair = pair.toWeakRef()](const QByteArray &packet, const TransportAddress &) {
                     auto pair = weakPair.toStrongRef();
                     if (!pair || state == Stopped || state == Stopping)
                         return;
-                    int at = findLocalCandidate(pair->local->addr);
+                    int at = findLocalCandidate(pair->local);
                     if (at == -1) { // FIXME: assert?
                         iceDebug("Failed to find local candidate %s", qPrintable(pair->local->addr));
                         return;
@@ -723,7 +742,9 @@ public:
                 handlePairBindingError(pair, e);
         });
 
-        quint32 prflx_priority = c.ic->peerReflexivePriority(lc.iceTransport, lc.path);
+        quint32 prflx_priority = pair->local->tcpType.isEmpty()
+            ? c.ic->peerReflexivePriority(lc.iceTransport, lc.path)
+            : (95u << 24) | (quint32(pair->local->priority) & 0x00ffffffu);
         pair->binding->setPriority(prflx_priority);
 
         if (mode == Ice176::Initiator) {
@@ -760,7 +781,7 @@ public:
         for (const auto &pair : std::as_const(pairs)) {
             if (pair->state != PInProgress || !pair->pool)
                 continue;
-            const int at = findLocalCandidate(pair->local->addr);
+            const int at = findLocalCandidate(pair->local);
             if (at == -1)
                 continue;
             const auto local = localCandidates[at];
@@ -782,6 +803,10 @@ public:
         QList<QSharedPointer<CandidatePair>> pairs;
         for (const IceComponent::Candidate &cc : localCandidates) {
             auto lc = cc.info;
+            // Passive TCP checks are triggered by an authenticated request on
+            // the accepted stream. Never connect to an active placeholder.
+            if (lc->tcpType == QLatin1String("passive"))
+                continue;
             if (lc->type == IceComponent::PeerReflexiveType) {
                 iceDebug("not pairing local prflx. %s", qPrintable(lc->addr));
                 // see RFC8445 7.2.5.3.1.  Discovering Peer-Reflexive Candidates
@@ -811,13 +836,13 @@ public:
         auto pair = cIt->selectedPair;
         if (!pair) {
             pair = cIt->highestPair;
-            if (!pair) {
+            if (!pair || !pair->local->tcpType.isEmpty()) {
                 iceDebug("An attempt to write to an ICE component w/o valid sockets");
                 return;
             }
         }
 
-        int at = findLocalCandidate(pair->local->addr);
+        int at = findLocalCandidate(pair->local);
         if (at == -1) { // FIXME: assert?
             iceDebug("FIXME! Failed to find local candidate for componentId=%d, addr=%s", componentIndex + 1,
                      qPrintable(pair->local->addr));
@@ -856,7 +881,9 @@ public:
                 newValid.push_back(p);
         checkList.validPairs = newValid;
 
-        auto t = findTransport(selected->local->base);
+        auto t = localCandidates.at(findLocalCandidate(selected->local)).iceTransport;
+        if (auto tcp = qobject_cast<IceTcpTransport *>(t.data()))
+            tcp->selectPeer(selected->remote->addr);
         Q_ASSERT(t.data() != nullptr);
 
         // cancel planned/active transactions
@@ -925,7 +952,7 @@ public:
         }
         for (auto &pWeak : checkList.triggeredPairs) {
             auto p = pWeak.toStrongRef();
-            if (p->local->componentId == componentId && p->priority < minPriority) {
+            if (p && p->local->componentId == componentId && p->priority < minPriority) {
                 iceDebug("Disable triggered check for %s since we already have better valid pairs", qPrintable(*p));
                 p->state = PFailed;
             }
@@ -1032,7 +1059,7 @@ public:
                 return; // queued timeout after nomination or shutdown
             if (agrNom)
                 setSelectedPair(componentId);
-            else if (!c.nominating && !c.selectedPair)
+            else if (!c.nominating && !c.selectedPair && c.highestPair)
                 nominateSelectedPair(componentId);
         });
         timer->start();
@@ -1042,6 +1069,21 @@ public:
     void doTriggeredCheck(const IceComponent::Candidate &locCand, IceComponent::CandidateInfo::Ptr remCand,
                           bool nominated)
     {
+        // The active placeholder (:9) and the validated peer-reflexive
+        // candidate refer to the same stream. Nominate the latter.
+        if (!locCand.info->tcpType.isEmpty()) {
+            for (auto valid : checkList.validPairs) {
+                if (valid->local->componentId == locCand.info->componentId
+                    && valid->local->tcpType == locCand.info->tcpType && valid->local->base == locCand.info->base
+                    && valid->remote->addr == remCand->addr) {
+                    if (mode == Responder && nominated && !valid->isNominated) {
+                        valid->isNominated = true;
+                        onNewValidPair(valid);
+                    }
+                    return;
+                }
+            }
+        }
         // let's figure out if this pair already in the check list
         auto it = std::find_if(checkList.pairs.begin(), checkList.pairs.end(),
                                [&](auto const &p) { return *(p->local) == locCand.info && *(p->remote) == remCand; });
@@ -1050,7 +1092,7 @@ public:
         Component         &component   = *findComponent(locCand.info->componentId);
         qint64             minPriority = component.highestPair ? component.highestPair->priority : 0;
         if (pair) {
-            if (pair->priority < minPriority) {
+            if (pair->priority < minPriority && !(nominated && !locCand.info->tcpType.isEmpty())) {
                 iceDebug(
                     "Don't do triggered check for known pair since the pair has lower priority than highest valid");
                 return;
@@ -1085,7 +1127,7 @@ public:
             if (pair.isNull()) {
                 return;
             }
-            if (pair->priority < minPriority) {
+            if (pair->priority < minPriority && !(nominated && !locCand.info->tcpType.isEmpty())) {
                 iceDebug(
                     "Don't do triggered check for a new pair since the pair has lower priority than highest valid");
                 return;
@@ -1134,22 +1176,14 @@ private:
         return -1;
     }
 
-    int findLocalCandidate(const TransportAddress &fromAddr)
+    int findLocalCandidate(const IceComponent::CandidateInfo::Ptr &info) const
     {
-        for (int n = 0; n < localCandidates.count(); ++n) {
-            if (localCandidates[n].info->addr == fromAddr)
+        // TCP active placeholders share port 9 across components. UDP and
+        // passive TCP can also legitimately have identical address tuples.
+        for (int n = 0; n < localCandidates.count(); ++n)
+            if (localCandidates[n].info == info)
                 return n;
-        }
-
         return -1;
-    }
-
-    QSharedPointer<IceTransport> findTransport(const TransportAddress &addr)
-    {
-        auto c = findLocalCandidate(addr);
-        if (c >= 0)
-            return localCandidates[c].iceTransport;
-        return {};
     }
 
     static QString candidateType_to_string(IceComponent::CandidateType type)
@@ -1199,7 +1233,8 @@ private:
         out.network  = cc.info->network;
         out.port     = cc.info->addr.port;
         out.priority = cc.info->priority;
-        out.protocol = "udp";
+        out.tcpType  = cc.info->tcpType;
+        out.protocol = out.tcpType.isEmpty() ? QStringLiteral("udp") : QStringLiteral("tcp");
         // RFC 8445 Section 5.3 permits omitting related addresses for privacy.
         if (!turnTcpOnly && allowIpExposure && cc.info->type != IceComponent::HostType) {
             out.rel_addr = cc.info->related.addr;
@@ -1227,7 +1262,8 @@ private:
 
         state = Started;
         emit q->started();
-        if (mode == Responder)
+        // An answer may already be buffered before local gathering completes.
+        if (!remoteCandidates.isEmpty())
             doPairing(localCandidates, remoteCandidates);
     }
 
@@ -1250,7 +1286,10 @@ private:
         // that signaling. The peer need not advertise ice2 in return.
         const bool allowNotNominatedData = localFeatures & NotNominatedData;
         if (!std::all_of(components.begin(), components.end(),
-                         [&](auto &c) { return (allowNotNominatedData && c.hasValidPairs) || c.hasNominatedPairs; })) {
+                         [&](auto &c) {
+                             return c.hasNominatedPairs
+                                 || (allowNotNominatedData && c.highestPair && c.highestPair->local->tcpType.isEmpty());
+                         })) {
             return;
         }
 #ifdef ICE_DEBUG
@@ -1318,7 +1357,7 @@ private:
 
         // if (c.lowOverhead) { // commented out since we need turn permissions for all components
         iceDebug("component is flagged for low overhead.  setting up for %s", qPrintable(*pair));
-        auto &cc = localCandidates[findLocalCandidate(pair->local->addr)];
+        auto &cc = localCandidates[findLocalCandidate(pair->local)];
         component.ic->flagPathAsLowOverhead(cc.id, pair->remote->addr);
         //}
 
@@ -1326,6 +1365,8 @@ private:
             component.hasNominatedPairs = true;
             bool agrNom = bool((mode == Initiator ? localFeatures : remoteFeatures) & AggressiveNomination);
             if (!agrNom) {
+                if (!pair->local->tcpType.isEmpty())
+                    component.highestPair = pair;
                 setSelectedPair(component.id);
             } else
                 setupNominationTimer(component.id);
@@ -1363,7 +1404,8 @@ private:
             // so mapped address doesn't match with local candidate sending binding request.
             // gotta find/create one
             auto locIt = std::find_if(localCandidates.begin(), localCandidates.end(), [&](const auto &c) {
-                return (c.info->base == mappedAddr || c.info->addr == mappedAddr)
+                return c.info->tcpType == pair->local->tcpType
+                    && (c.info->base == mappedAddr || c.info->addr == mappedAddr)
                     && c.info->componentId == component.id;
             });
             if (locIt == localCandidates.end()) {
@@ -1372,7 +1414,10 @@ private:
                 component.ic->addLocalPeerReflexiveCandidate(mappedAddr, pair->local, binding->priority());
                 // find just inserted prflx candidate
                 locIt = std::find_if(localCandidates.begin(), localCandidates.end(),
-                                     [&](const auto &c) { return c.info->addr == mappedAddr; });
+                                     [&](const auto &c) {
+                                         return c.info->addr == mappedAddr && c.info->componentId == component.id
+                                             && c.info->tcpType == pair->local->tcpType;
+                                     });
                 Q_ASSERT(locIt != localCandidates.end());
                 // local candidate wasn't found, so it wasn't on the checklist  RFC8445 7.2.5.3.1.3
                 // allow v4/v6 proto mismatch in case NAT does magic
@@ -1381,7 +1426,7 @@ private:
                 // local candidate found. If it's a part of a pair on checklist, we have to add this pair to valid list,
                 // otherwise we have to create a new pair and add it to valid list
                 auto it = std::find_if(checkList.pairs.begin(), checkList.pairs.end(), [&](auto const &p) {
-                    return p->local->base == locIt->info->base && p->remote->addr == pair->remote->addr
+                    return p->local->tcpType == locIt->info->tcpType && p->local->base == locIt->info->base && p->remote->addr == pair->remote->addr
                         && p->local->componentId == locIt->info->componentId;
                 });
                 if (it == checkList.pairs.end()) {
@@ -1424,6 +1469,12 @@ private:
             if (c.highestPair == pair) {
                 // the failed binding is nomination or triggered after receiving success on canceled binding
                 c.highestPair.reset();
+                for (const auto &other : std::as_const(checkList.validPairs)) {
+                    if (other->local->componentId == c.id && other->isValid
+                        && (!c.highestPair || other->priority > c.highestPair->priority))
+                        c.highestPair = other;
+                }
+                c.hasValidPairs = bool(c.highestPair);
             }
         }
 
@@ -1476,13 +1527,44 @@ private slots:
             connect(cc.iceTransport.data(), &IceTransport::readyRead, this, &Private::it_readyRead);
             connect(cc.iceTransport.data(), &IceTransport::datagramsWritten, this, &Private::it_datagramsWritten);
 
+            if (auto tcp = qobject_cast<IceTcpTransport *>(cc.iceTransport.data())) {
+                connect(tcp, &IceTcpTransport::connectionFailed, this,
+                        [this, tcp](const TransportAddress &peer) {
+                            if (state == Stopped || state == Stopping)
+                                return;
+                            const auto matches = [&](const CandidatePair::Ptr &p) {
+                                if (!p || p->remote->addr != peer)
+                                    return false;
+                                int at = findLocalCandidate(p->local);
+                                return at >= 0 && localCandidates.at(at).iceTransport.data() == tcp;
+                            };
+                            for (const auto &component : components) {
+                                if (matches(component.selectedPair)) {
+                                    stop();
+                                    emit q->error(ErrorDisconnected);
+                                    return;
+                                }
+                            }
+                            const auto pairs = checkList.pairs + checkList.validPairs;
+                            QPointer<Private> guard(this);
+                            for (const auto &pair : pairs) {
+                                if (matches(pair) && pair->state != PFailed) {
+                                    if (pair->binding)
+                                        pair->binding->cancel();
+                                    handlePairBindingError(pair, StunBinding::ErrorGeneric);
+                                    if (!guard || state == Stopped || state == Stopping)
+                                        return;
+                                }
+                            }
+                        });
+            }
             iceTransports += cc.iceTransport;
         }
 
         if (!localHostGatheringFinished)
             return; // all local IPs will be reported at once
 
-        if ((localFeatures & Trickle) && !gatheringClosed) {
+        if ((localFeatures & Trickle) && !gatheringClosed && cc.info->type != IceComponent::PeerReflexiveType) {
             QList<Ice176::Candidate> list;
 
             Ice176::Candidate c;
@@ -1699,7 +1781,9 @@ private slots:
 
                 auto it = std::find_if(
                     remoteCandidates.begin(), remoteCandidates.end(), [&](IceComponent::CandidateInfo::Ptr remCand) {
-                        return remCand->componentId == locCand.info->componentId && remCand->addr == fromAddr;
+                        return remCand->componentId == locCand.info->componentId && remCand->addr == fromAddr
+                            && remCand->tcpType.isEmpty() == locCand.info->tcpType.isEmpty()
+                            && (remCand->tcpType.isEmpty() || remCand->tcpType != locCand.info->tcpType);
                     });
                 bool nominated = false;
                 if (mode == Responder)
@@ -1707,10 +1791,14 @@ private slots:
                 if (it == remoteCandidates.end()) {
                     // RFC8445 7.3.1.3.  Learning Peer-Reflexive Candidates
                     iceDebug("found NEW remote prflx! %s", qPrintable(fromAddr));
-                    quint32 priority;
-                    StunTypes::parsePriority(msg.attribute(StunTypes::PRIORITY), &priority);
+                    quint32 priority = 0;
+                    if (!StunTypes::parsePriority(msg.attribute(StunTypes::PRIORITY), &priority))
+                        continue;
                     auto remCand
                         = IceComponent::CandidateInfo::makeRemotePrflx(locCand.info->componentId, fromAddr, priority);
+                    if (!locCand.info->tcpType.isEmpty())
+                        remCand->tcpType = locCand.info->tcpType == QLatin1String("active")
+                            ? QStringLiteral("passive") : QStringLiteral("active");
                     remoteCandidates += remCand;
                     doTriggeredCheck(locCand, remCand, nominated);
                 } else {
@@ -1740,10 +1828,23 @@ private slots:
                         continue;
                     }
 
+                    if (!locCand.info->tcpType.isEmpty()) {
+                        const auto &component = *findComponent(locCand.info->componentId);
+                        const auto pair = component.selectedPair;
+                        if (!pair || !pair->isValid || pair->remote->addr != fromAddr
+                            || pair->local->tcpType != locCand.info->tcpType || pair->local->base != locCand.info->base)
+                            continue;
+                        const int index = component.id - 1;
+                        in[index] += buf;
+                        emit q->readyRead(index);
+                        if (!guard || state == Stopping || state == Stopped)
+                            return;
+                        continue;
+                    }
                     int at = -1;
                     for (int n = 0; n < checkList.pairs.count(); ++n) {
                         CandidatePair &pair = *checkList.pairs[n];
-                        if (pair.local->addr.addr == locCand.info->addr.addr
+                        if (pair.local->tcpType.isEmpty() && pair.local->addr.addr == locCand.info->addr.addr
                             && pair.local->addr.port == locCand.info->addr.port) {
                             at = n;
                             break;

@@ -152,6 +152,8 @@ namespace Jingle { namespace ICE {
         // For new sessions, use only TURN over TCP. The peer-facing relay remains UDP.
         // Requires a TCP TURN service. No direct or UDP fallback on failure.
         void setTurnTcpOnly(bool enabled);
+        // Request temporary NAT-PMP mappings for passive ICE-TCP listeners (default off).
+        void setTcpPortMappingEnabled(bool enabled);
         void setStunBindService(const QString &host, int port);
         void setStunRelayUdpService(const QString &host, int port, const QString &user, const QString &pass);
         void setStunRelayTcpService(const QString &host, int port, const XMPP::AdvancedConnector::Proxy &proxy,

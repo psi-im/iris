@@ -182,7 +182,10 @@ static void gather(bool expose, bool trickle, bool reject, bool tcp = false)
     ice.setTurnTcpOnly(tcp);
     bool failed = false;
     QObject::connect(&ice, &Ice176::error, [&](Ice176::Error) { failed = true; });
-    ice.setLocalFeatures(trickle ? Ice176::Features(Ice176::Trickle) : Ice176::Features());
+    Ice176::Features features = trickle ? Ice176::Features(Ice176::Trickle) : Ice176::Features();
+    if (tcp || !expose)
+        features |= Ice176::Tcp | Ice176::TcpPortMapping;
+    ice.setLocalFeatures(features);
     TurnServer udp(false);
     const auto udpAddress = tcp ? udp.address() : server.address();
     ice.setStunBindService(udpAddress.addr, udpAddress.port);
