@@ -464,7 +464,8 @@ int main(int argc, char **argv)
     tablet.reset();
     tablet = std::make_unique<Endpoint>(tabletAddress, tabletPassword, savedStorage, savedTrust);
     tablet->connectAndSetUp();
-    require(tablet->omemo->ownDeviceId() == tabletId && tablet->omemo->ownIdentityKey() == beforeReconnect,
+    require(!beforeReconnect.isEmpty() && tabletId != 0 && tablet->omemo->ownDeviceId() == tabletId
+                && tablet->omemo->ownIdentityKey() == beforeReconnect,
             QStringLiteral("Reconnect replaced device identity"));
     require(tablet->omemo->trustLevel(bobBare, bob.omemo->ownIdentityKey()) == EncryptionTrustLevel::ManuallyTrusted,
             QStringLiteral("Reconnect lost explicit trust"));
@@ -493,6 +494,35 @@ int main(int argc, char **argv)
     desktop.expect(retired, Forwarding::ForwardedNone);
     phone.expect(retired, Forwarding::ForwardedCarbonsReceived);
     qInfo().noquote() << "LIVE_OMEMO_DEVICE_LIFECYCLE=success" << profile;
+    // A second resource of the same account is a real recipient.
+    phone.carbons(false);
+    const auto note = QStringLiteral("ci-omemo-self-note");
+    desktop.send(phone, profile, note);
+    phone.expect(note, Forwarding::ForwardedNone);
+    desktop.expectRecipients(note, { phoneId }, { desktopId, tabletId });
+
+    // Bob has no other devices. An unsuccessful send must never expose the body.
+    Message single(bob.jid.withResource({}));
+    single.setId(QStringLiteral("ci-omemo-single-device"));
+    single.setType(Message::Type::Chat);
+    single.setBody(QStringLiteral("Private single-device note"));
+    single.setMessageReceipt(ReceiptRequest);
+    EncryptionContext context;
+    context.recipients = { single.to() };
+    context.options.insert(QStringLiteral("omemoProtocol"), profile);
+    bool emitted = false;
+    const auto watch = QObject::connect(&bob.client, &Client::stanzaElementOutgoing, &bob.client,
+        [&](QDomElement &stanza) {
+            if (stanza.attribute(QStringLiteral("id")) == single.id())
+                emitted = true;
+        });
+    auto *job = bob.client.sendMessageEncrypted(single, OmemoEncryption::methodId(), context);
+    awaitJob(job, single.id());
+    QObject::disconnect(watch);
+    require(!job->success() && job->error() == EncryptionJob::Error::NoRecipients && !emitted,
+            QStringLiteral("Single-device send did not fail safely"));
+    job->deleteLater();
+    qInfo().noquote() << "LIVE_OMEMO_SELF=second-device-delivered single-device-no-recipients" << profile;
     qInfo().noquote() << "LIVE_OMEMO_RESULT=success" << profile;
     return 0;
 }
