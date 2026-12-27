@@ -22,7 +22,12 @@
 #include "icelocaltransport.h"
 #include "iceturntransport.h"
 #include "icetcptransport.h"
-#include "icetcpmapping.h"
+#ifdef IRIS_PORT_MAPPING
+#include <natportmapper.h>
+#include <QPointer>
+#include <memory>
+#include <utility>
+#endif
 #include "objectsession.h"
 #include "udpportreserver.h"
 
@@ -104,7 +109,7 @@ public:
     QList<Candidate>                   localCandidates;
     QHash<int, QSet<TransportAddress>> channelPeers;
     int                                pendingMappings = 0;
-    bool                               tcpEnabled = false, mapTcpPorts = false;
+    bool                               tcpEnabled = false, mapTcpPorts = false, mapUdpPorts = false;
     bool                               useLocal        = true; // use local host candidates
     bool                               useStunBind     = true;
     bool                               useStunRelayUdp = true;
@@ -147,6 +152,67 @@ public:
         return lt;
     }
 
+    void requestMapping(const Candidate &host, bool vpn, int index)
+    {
+#ifdef IRIS_PORT_MAPPING
+        const auto info = host.info;
+        const bool tcp = !info->tcpType.isEmpty();
+        if (vpn || !useLocal || stopping || (tcp ? !mapTcpPorts : !mapUdpPorts))
+            return;
+        const auto gateway = NatPortMapper::gatewayFor(info->addr.addr);
+        if (gateway.isNull())
+            return;
+
+        auto transport = host.iceTransport;
+        auto mapper = new NatPortMapper(transport.data());
+        const auto protocol = tcp ? QAbstractSocket::TcpSocket : QAbstractSocket::UdpSocket;
+        auto lease = mapper->map(protocol, 0, info->addr.port, info->addr.addr, QStringLiteral("Iris ICE"));
+        ++pendingMappings;
+        // One completion per candidate, including cancellation if ICE already
+        // selected another path. Renewal cannot trickle after end-of-candidates.
+        auto done = [this, info, gateway, protocol, index, weak = transport.toWeakRef(), lease = QPointer<NatPortMapping>(lease),
+                     completed = std::make_shared<bool>(false)] {
+            if (std::exchange(*completed, true))
+                return;
+            --pendingMappings;
+            if (stopping)
+                return;
+            auto listener = weak.toStrongRef();
+            if (listener && lease && lease->isMapped()) {
+                const TransportAddress external(lease->externalAddress(), lease->externalPort());
+                if (external != info->addr) {
+                    auto mapped = CandidateInfo::Ptr::create(*info);
+                    mapped->type = ServerReflexiveType;
+                    mapped->addr = external;
+                    mapped->related = info->addr;
+                    mapped->priority = protocol == QAbstractSocket::TcpSocket
+                        ? calc_priority(85, 2 * 8192 + 8191 - index, id)
+                        : choose_default_priority(ServerReflexiveType, 65535 - index, false, id);
+                    mapped->foundation = IceAgent::instance()->foundation(
+                        ServerReflexiveType, info->addr.addr, gateway, protocol);
+                    ObjectSessionWatcher watch(&sess);
+                    storeLocalNotReduntantCandidate({ getId(), mapped, listener, 0 });
+                    if (!watch.isValid())
+                        return;
+                }
+            }
+            tryGatheringComplete();
+        };
+        connect(lease, &NatPortMapping::mapped, this, done);
+        connect(lease, &NatPortMapping::error, this, done);
+        connect(lease, &NatPortMapping::unmapped, this, done, Qt::QueuedConnection);
+        connect(lease, &QObject::destroyed, this, done, Qt::QueuedConnection);
+        if (auto listener = qobject_cast<IceTcpTransport *>(transport.data()))
+            connect(listener, &IceTcpTransport::listenerClosed, lease, &NatPortMapping::unmap);
+        else
+            connect(transport.data(), &IceTransport::stopped, lease, &NatPortMapping::unmap);
+#else
+        Q_UNUSED(host)
+        Q_UNUSED(vpn)
+        Q_UNUSED(index)
+#endif
+    }
+
     void gatherTcp(const Ice176::LocalAddress &la, int index)
     {
         if (la.addr.isNull() || la.addr.isMulticast() || la.addr == QHostAddress::AnyIPv4
@@ -166,40 +232,10 @@ public:
             const int preference = (passive ? 4 : 6) * 8192 + 8191 - index;
             info->priority = calc_priority(la.isVpn ? 0 : 90, preference, id);
             info->foundation = IceAgent::instance()->foundation(HostType, la.addr, {}, QAbstractSocket::TcpSocket);
-            storeLocalNotReduntantCandidate({ getId(), info, transport, 0 });
-            if (!passive || !mapTcpPorts || la.isVpn)
-                continue;
-            const auto gateway = IceTcpMapping::gatewayFor(la.addr);
-            if (gateway.isNull())
-                continue;
-            auto mapping = new IceTcpMapping(transport.data());
-            if (!mapping->start(info->addr, { gateway, 5351 })) {
-                delete mapping;
-                continue;
-            }
-            ++pendingMappings;
-            connect(transport.data(), &IceTcpTransport::listenerClosed, mapping, &IceTcpMapping::stop);
-            connect(mapping, &IceTcpMapping::finished, this,
-                    [this, info, gateway, weak = transport.toWeakRef()](const TransportAddress &external) {
-                        --pendingMappings;
-                        auto listener = weak.toStrongRef();
-                        if (!listener || stopping)
-                            return;
-                        if (external.isValid() && external != info->addr) {
-                            auto mapped = CandidateInfo::Ptr::create(*info);
-                            mapped->type = ServerReflexiveType;
-                            mapped->addr = external;
-                            mapped->related = info->addr;
-                            mapped->priority = calc_priority(85, 2 * 8192 + 8191 - info->network, id);
-                            mapped->foundation = IceAgent::instance()->foundation(
-                                ServerReflexiveType, info->addr.addr, gateway, QAbstractSocket::TcpSocket);
-                            ObjectSessionWatcher watch(&sess);
-                            storeLocalNotReduntantCandidate({ getId(), mapped, listener, 0 });
-                            if (!watch.isValid())
-                                return;
-                        }
-                        tryGatheringComplete();
-                    });
+            Candidate host { getId(), info, transport, 0 };
+            storeLocalNotReduntantCandidate(host);
+            if (passive)
+                requestMapping(host, la.isVpn, index);
         }
     }
 
@@ -660,6 +696,7 @@ private slots:
             if (!watch.isValid())
                 return;
 
+            requestMapping(c, lt->isVpn, addrAt);
             ensureExt(lt, addrAt);
             if (!watch.isValid())
                 return;
@@ -896,6 +933,8 @@ void IceComponent::setTcpEnabled(bool enabled, bool mapPorts)
     d->tcpEnabled = enabled;
     d->mapTcpPorts = mapPorts;
 }
+
+void IceComponent::setUdpPortMappingEnabled(bool enabled) { d->mapUdpPorts = enabled; }
 
 void IceComponent::setUseLocal(bool enabled) { d->useLocal = enabled; }
 

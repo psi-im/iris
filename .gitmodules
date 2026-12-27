@@ -1,0 +1,3 @@
+[submodule "3rdparty/QNatPortMapper"]
+    path = 3rdparty/QNatPortMapper
+    url = https://github.com/Ri0n/QNatPortMapper.git

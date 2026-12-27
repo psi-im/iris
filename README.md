@@ -233,3 +233,13 @@ For implementation details, see [OMEMO](docs/omemo.md) and
 ## What's up with the name 'Iris'?
 
 Iris is the Greek goddess of messaging and the rainbow. She works part-time delivering XML.
+
+### Optional ICE port mapping
+
+Use a recursive checkout (`git submodule update --init`) or the release asset
+`iris-<version>.tar.xz` to include QNatPortMapper. The automatic GitHub
+source snapshots omit submodules. The build embeds the mapper objects into
+irisnet without downloading anything. A parent build may provide its own
+`QNatPortMapper::QNatPortMapper` object target. Use
+`-DIRIS_ENABLE_PORT_MAPPING=OFF` to omit it. Applications must explicitly
+opt in at runtime. See [XEP-0371](docs/xep-audit.md) for the ICE API.
