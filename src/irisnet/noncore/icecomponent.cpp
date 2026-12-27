@@ -22,12 +22,10 @@
 #include "icelocaltransport.h"
 #include "iceturntransport.h"
 #include "icetcptransport.h"
-#ifdef IRIS_PORT_MAPPING
-#include <natportmapper.h>
+#include "portmapping.h"
 #include <QPointer>
 #include <memory>
 #include <utility>
-#endif
 #include "objectsession.h"
 #include "udpportreserver.h"
 
@@ -152,25 +150,23 @@ public:
         return lt;
     }
 
-    void requestMapping(const Candidate &host, bool vpn, int index)
+    void requestMapping(const Candidate &host, bool vpn, int index, QUdpSocket *udp = nullptr)
     {
-#ifdef IRIS_PORT_MAPPING
         const auto info = host.info;
         const bool tcp = !info->tcpType.isEmpty();
         if (vpn || !useLocal || stopping || (tcp ? !mapTcpPorts : !mapUdpPorts))
             return;
-        const auto gateway = NatPortMapper::gatewayFor(info->addr.addr);
-        if (gateway.isNull())
-            return;
-
         auto transport = host.iceTransport;
-        auto mapper = new NatPortMapper(transport.data());
+        auto listener = qobject_cast<IceTcpTransport *>(transport.data());
+        auto lease = listener ? PortMapping::request(listener->listener()) : PortMapping::request(udp);
+        if (!lease)
+            return;
+        const auto gateway = lease->gatewayAddress();
         const auto protocol = tcp ? QAbstractSocket::TcpSocket : QAbstractSocket::UdpSocket;
-        auto lease = mapper->map(protocol, 0, info->addr.port, info->addr.addr, QStringLiteral("Iris ICE"));
         ++pendingMappings;
         // One completion per candidate, including cancellation if ICE already
         // selected another path. Renewal cannot trickle after end-of-candidates.
-        auto done = [this, info, gateway, protocol, index, weak = transport.toWeakRef(), lease = QPointer<NatPortMapping>(lease),
+        auto done = [this, info, gateway, protocol, index, weak = transport.toWeakRef(), lease = QPointer<PortMapping>(lease),
                      completed = std::make_shared<bool>(false)] {
             if (std::exchange(*completed, true))
                 return;
@@ -178,8 +174,8 @@ public:
             if (stopping)
                 return;
             auto listener = weak.toStrongRef();
-            if (listener && lease && lease->isMapped()) {
-                const TransportAddress external(lease->externalAddress(), lease->externalPort());
+            if (listener && lease && lease->state() == PortMapping::Active) {
+                const auto external = lease->externalAddress();
                 if (external != info->addr) {
                     auto mapped = CandidateInfo::Ptr::create(*info);
                     mapped->type = ServerReflexiveType;
@@ -198,19 +194,14 @@ public:
             }
             tryGatheringComplete();
         };
-        connect(lease, &NatPortMapping::mapped, this, done);
-        connect(lease, &NatPortMapping::error, this, done);
-        connect(lease, &NatPortMapping::unmapped, this, done, Qt::QueuedConnection);
+        connect(lease, &PortMapping::changed, this, done, Qt::QueuedConnection);
         connect(lease, &QObject::destroyed, this, done, Qt::QueuedConnection);
-        if (auto listener = qobject_cast<IceTcpTransport *>(transport.data()))
-            connect(listener, &IceTcpTransport::listenerClosed, lease, &NatPortMapping::unmap);
+        if (listener)
+            connect(listener, &IceTcpTransport::listenerClosed, lease, &PortMapping::release);
         else
-            connect(transport.data(), &IceTransport::stopped, lease, &NatPortMapping::unmap);
-#else
-        Q_UNUSED(host)
-        Q_UNUSED(vpn)
-        Q_UNUSED(index)
-#endif
+            connect(transport.data(), &IceTransport::stopped, lease, &PortMapping::release);
+        if (lease->state() != PortMapping::Pending)
+            QTimer::singleShot(0, this, done);
     }
 
     void gatherTcp(const Ice176::LocalAddress &la, int index)
@@ -696,7 +687,7 @@ private slots:
             if (!watch.isValid())
                 return;
 
-            requestMapping(c, lt->isVpn, addrAt);
+            requestMapping(c, lt->isVpn, addrAt, lt->qsock);
             ensureExt(lt, addrAt);
             if (!watch.isValid())
                 return;
