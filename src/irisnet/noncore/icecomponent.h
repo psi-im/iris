@@ -141,6 +141,7 @@ signals:
 
     // no more candidates will be emitted unless network candidition changes
     void gatheringComplete();
+    void tcpRelayLost();
 
     void stopped();
 

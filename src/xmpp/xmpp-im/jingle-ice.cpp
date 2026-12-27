@@ -781,7 +781,7 @@ namespace XMPP { namespace Jingle { namespace ICE {
             strList.append(host.toString());
         }
 
-        if (runtime->basePort != -1) {
+        if (runtime->allowIpExposure && runtime->basePort != -1) {
             network->portReserver = new UdpPortReserver(network);
             network->portReserver->setAddresses(listenAddrs);
             network->portReserver->setPorts(runtime->basePort, 4);

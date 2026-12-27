@@ -39,6 +39,7 @@
 #include <QTimer>
 #include <QUdpSocket>
 #include <QtCrypto>
+#include <algorithm>
 
 // Routine ICE diagnostics and per-packet traces have separate Qt categories.
 // QT_LOGGING_RULES="iris.ice.debug=false" disables formatting of ordinary
@@ -326,6 +327,14 @@ public:
     void stunRemoved(AbstractStunDisco::Service::Ptr) { }
     void stunDiscoFinished() { }
 
+    bool needsUdpSockets() const
+    {
+        // STUN binding is tied to local candidates. TURN over UDP can still
+        // use a private socket when direct addresses must not be advertised.
+        return (useLocal && allowIpExposure)
+            || (useStunRelayUdp && stunRelayUdpAddr.isValid() && !stunRelayUdpUser.isEmpty());
+    }
+
     void start()
     {
         Q_ASSERT(state == Stopped);
@@ -347,7 +356,7 @@ public:
             useStunBind = false;
 
         QList<QUdpSocket *> socketList;
-        if (portReserver)
+        if (useLocal && allowIpExposure && portReserver)
             // list size = componentCount * number of interfaces
             socketList = portReserver->borrowSockets(componentCount, this);
 
@@ -364,19 +373,30 @@ public:
             connect(c.ic, &IceComponent::candidateRemoved, this, &Private::ic_candidateRemoved);
             connect(c.ic, &IceComponent::localFinished, this, &Private::ic_localFinished);
             connect(c.ic, &IceComponent::gatheringComplete, this, &Private::ic_gatheringComplete);
+            if (!needsUdpSockets()) {
+                connect(c.ic, &IceComponent::tcpRelayLost, this, [this] {
+                    if (state == Stopping || state == Stopped)
+                        return;
+                    stop();
+                    emit q->error(ErrorDisconnected);
+                });
+            }
             connect(c.ic, &IceComponent::stopped, this, &Private::ic_stopped);
             connect(c.ic, &IceComponent::debugLine, this, &Private::ic_debugLine);
 
             c.ic->setClientSoftwareNameAndVersion("Iris");
             c.ic->setProxy(proxy);
-            if (portReserver)
-                c.ic->setPortReserver(portReserver);
-            c.ic->setLocalAddresses(localAddrs);
-            c.ic->setExternalAddresses(extAddrs);
-            if (stunBindAddr.isValid())
-                c.ic->setStunBindService(stunBindAddr);
-            if (stunRelayUdpAddr.isValid())
-                c.ic->setStunRelayUdpService(stunRelayUdpAddr, stunRelayUdpUser, stunRelayUdpPass);
+            // A TCP allocation does not need a UDP interface or a reserved port.
+            if (needsUdpSockets()) {
+                if (portReserver)
+                    c.ic->setPortReserver(portReserver);
+                c.ic->setLocalAddresses(localAddrs);
+                c.ic->setExternalAddresses(extAddrs);
+                if (stunBindAddr.isValid())
+                    c.ic->setStunBindService(stunBindAddr);
+                if (stunRelayUdpAddr.isValid())
+                    c.ic->setStunRelayUdpService(stunRelayUdpAddr, stunRelayUdpUser, stunRelayUdpPass);
+            }
             if (stunRelayTcpAddr.isValid())
                 c.ic->setStunRelayTcpService(stunRelayTcpAddr, stunRelayTcpUser, stunRelayTcpPass);
 
@@ -1561,6 +1581,17 @@ private slots:
             }
         }
         localGatheringComplete = true;
+        // Without an allocation there is no socket for a peer-reflexive check.
+        // Each component has at most one TCP allocation.
+        if (!needsUdpSockets() && (state == Starting || state == Started)
+            && std::count_if(localCandidates.cbegin(), localCandidates.cend(), [](const auto &candidate) {
+                   return candidate.info->type == IceComponent::RelayedType;
+               }) != componentCount) {
+            iceDebug("TCP TURN allocation unavailable for one or more ICE components");
+            stop();
+            emit q->error(ErrorGeneric);
+            return;
+        }
 
         if (localFeatures & Trickle) { // It was already started
             emit q->localGatheringComplete();
