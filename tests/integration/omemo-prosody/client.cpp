@@ -451,10 +451,19 @@ void exerciseMixed(Endpoint &desktop, Endpoint &phone, Endpoint &bob)
     for (auto *endpoint : { &legacy, &modern })
         endpoint->expect(outgoing, Forwarding::ForwardedCarbonsSent);
 
+    // With Carbons disabled, the Legacy-only reader must also recover its
+    // block from MAM, while the preceding live delivery remains a duplicate.
+    legacy.carbons(false);
+    const auto archived = QStringLiteral("ci-omemo-mixed-archive");
+    desktop.send(bob, {}, archived);
+    desktop.expectMixed(archived, { bobId, phoneId, newId }, { oldId });
+    bob.expect(archived, Forwarding::ForwardedNone);
+    modern.expect(archived, Forwarding::ForwardedCarbonsSent);
+    replayArchive(legacy, bob, outgoing, archived);
+
     // Direct the note to the legacy resource. The modern resource
     // receives a Carbon of the same self-message.
     const auto self = QStringLiteral("ci-omemo-mixed-self");
-    legacy.carbons(false);
     desktop.send(legacy, {}, self);
     desktop.expectMixed(self, { phoneId, newId }, { oldId });
     legacy.expect(self, Forwarding::ForwardedNone);
