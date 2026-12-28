@@ -425,6 +425,16 @@ namespace XMPP { namespace Jingle {
                 waitingAck = false;
                 const auto error
                     = jt->success() ? std::optional<Stanza::Error>() : std::optional<Stanza::Error>(jt->error());
+                // XEP-0166 unknown-session applies to the whole SID, even on a
+                // transport-info sent before session-accept. There is no peer
+                // session left to retry, replace a transport or terminate.
+                if (error && ErrorUtil::jingleCondition(*error) == ErrorUtil::UnknownSession) {
+                    lastError = error;
+                    if (!terminateReason.isValid())
+                        terminateReason = Reason(Reason::Gone, QStringLiteral("Peer reported unknown-session"));
+                    setSessionFinished();
+                    return;
+                }
                 QPointer<Session> session(q);
                 q->tieBreaker()->outgoingFinished(tieBreakTransaction, error);
                 if (!session)
