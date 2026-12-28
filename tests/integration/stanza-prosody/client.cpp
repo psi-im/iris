@@ -3,7 +3,6 @@
 
 #include <iris/jingle-ft.h>
 #include <iris/jingle-session.h>
-#include <QPointer>
 #include <iris/xmpp_discoitem.h>
 #include <iris/xmpp_message.h>
 #include <iris/xmpp_tasks.h>
@@ -13,6 +12,7 @@
 #include <QCoreApplication>
 #include <QDomDocument>
 #include <QEventLoop>
+#include <QPointer>
 #include <QTimer>
 #include <QXmlStreamReader>
 
@@ -312,9 +312,16 @@ bool jingleHandshake(Client *alice, Client *bob, const Jid &aliceAddress, const 
             if (iq.attribute("type") != "set" || iq.attribute("from") != from.full()
                 || jingle.namespaceURI() != "urn:xmpp:jingle:1" || jingle.attribute("action") != action)
                 return;
-            seen = muc ? !jingle.hasAttribute("initiator") && !jingle.hasAttribute("responder")
-                    && !xml.contains(alice->jid().bare()) && !xml.contains(bob->jid().bare())
-                       : jingle.attribute(attr) == from.full();
+            if (!muc) {
+                seen = jingle.attribute(attr) == from.full();
+                return;
+            }
+            // The recipient's real JID belongs in the delivered IQ's outer "to".
+            QDomDocument payload;
+            payload.appendChild(payload.importNode(jingle, true));
+            const auto body = payload.toString();
+            seen = !jingle.hasAttribute("initiator") && !jingle.hasAttribute("responder")
+                && !body.contains(alice->jid().bare()) && !body.contains(bob->jid().bare());
         });
     };
     observe(bob, aliceAddress, "session-initiate", "initiator", offer);
@@ -387,7 +394,8 @@ bool mucHandshake(Client *alice, Client *bob, bool anonymous)
         || !check(waitFor([&] { return sawOwner && joined; }), "Missing room presence")
         || !check(disclosed == !anonymous, "Unexpected room JID visibility"))
         return false;
-    const bool ok = jingleHandshake(alice, bob, owner, guest, true);
+    const bool ok = jingleHandshake(alice, bob, owner, guest, true)
+        && jingleHandshake(bob, alice, guest, owner, true);
     bob->groupChatLeave(host, room);
     alice->groupChatLeave(host, room);
     return ok;
