@@ -1,5 +1,5 @@
 add_executable(nettool main.cpp)
-target_link_libraries(nettool PRIVATE irisnet)
+target_link_libraries(nettool PRIVATE irisnet iris)
 target_include_directories(nettool PRIVATE "${iris_SOURCE_DIR}/include" "${iris_SOURCE_DIR}/include/iris")
 target_compile_definitions(nettool PRIVATE IRISNET_STATIC)
 if(IRIS_BUNDLED_QCA)
