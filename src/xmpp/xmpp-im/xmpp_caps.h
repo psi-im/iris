@@ -129,6 +129,10 @@ signals:
      */
     void capsChanged(const Jid &jid);
 
+    // One completion per shared disco lookup, including errors and invalid
+    // replies. Consumers must recheck the current JID and verified features.
+    void capsRequestFinished(const XMPP::CapsSpec &spec);
+
 protected slots:
     void discoFinished();
     void capsRegistered(const CapsSpec &);

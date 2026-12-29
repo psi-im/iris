@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "../../src/xmpp/xmpp-core/parser.h"
+#include "../message/fixture.h"
 #include <QCoreApplication>
 #include <QtCrypto>
 #include <cstdlib>
@@ -242,6 +243,55 @@ static void checkPersistentCaps()
     check(!corrupted.isRegistered(spec), "Cache restored unverified modified data");
 }
 
+static void checkSharedRequest()
+{
+    using namespace XMPP;
+    class StreamRecorder final : public ClientStream {
+    public:
+        explicit StreamRecorder(Connector *connector) : ClientStream(connector) { }
+        void write(const Stanza &s) override { sent.append(s.element()); }
+        QList<QDomElement> sent;
+    };
+    MessageTest::OfflineConnector connector;
+    StreamRecorder stream(&connector);
+    Client client;
+    client.start(QStringLiteral("example.test"), QStringLiteral("alice"), QString(), QStringLiteral("desktop"));
+    client.connectToServer(&stream, Jid(QStringLiteral("alice@example.test/desktop")));
+    const Jid peer(QStringLiteral("room@conference.example.test/Bob"));
+    const Jid other(QStringLiteral("room@conference.example.test/Carol"));
+    DiscoItem item;
+    item.setNode(QStringLiteral("urn:test:shared"));
+    item.setFeatures(Features(QStringList { QStringLiteral("urn:test:feature") }));
+    const CapsSpec spec(item);
+    auto *caps = client.capsManager();
+    caps->observeCaps(peer, spec);
+    caps->observeCaps(other, spec);
+    int completed = 0;
+    QObject::connect(caps, &CapsManager::capsRequestFinished, caps, [&](const CapsSpec &id) {
+        check(id == spec, "Wrong discovery completion key");
+        ++completed;
+    });
+    stream.sent.clear();
+    check(caps->requestCaps(peer) && !caps->requestCaps(other) && stream.sent.size() == 1,
+          "A shared lookup sent duplicate requests");
+    auto reply = stream.sent.first();
+    reply.setAttribute(QStringLiteral("from"), peer.full());
+    reply.setAttribute(QStringLiteral("to"), client.jid().full());
+    reply.setAttribute(QStringLiteral("type"), QStringLiteral("error"));
+    QDomDocument doc = reply.ownerDocument();
+    auto error = doc.createElement(QStringLiteral("error"));
+    error.setAttribute(QStringLiteral("type"), QStringLiteral("cancel"));
+    error.appendChild(doc.createElementNS(QStringLiteral("urn:ietf:params:xml:ns:xmpp-stanzas"),
+                                         QStringLiteral("item-not-found")));
+    reply.appendChild(error);
+    check(client.rootTask()->take(reply), "Disco error was not consumed");
+    QCoreApplication::processEvents();
+    check(completed == 1 && caps->features(peer).isEmpty(), "Error did not complete shared discovery");
+    check(caps->requestCaps(other), "Completed lookup blocked immediate retry");
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    check(!caps->requestCaps(peer), "Old request destruction cleared the retry");
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
@@ -249,6 +299,7 @@ int main(int argc, char **argv)
     checkFormType();
     checkCapsVectors();
     checkPersistentCaps();
+    checkSharedRequest();
     XMPP::Client     client;
     client.start(QStringLiteral("example.test"), QStringLiteral("owner"), QString(), QStringLiteral("desktop"));
     auto *caps = client.capsManager();
