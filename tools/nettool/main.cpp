@@ -122,7 +122,7 @@ static QString dataToString(const QByteArray &buf)
         if (c == '\\')
             out += "\\\\";
         else if (c >= 0x20 && c < 0x7f)
-            out += c;
+            out += QLatin1Char(static_cast<char>(c));
         else
             out += QString("\\x%1").arg((uint)c, 2, 16);
     }
