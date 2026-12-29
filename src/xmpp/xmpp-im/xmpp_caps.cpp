@@ -344,7 +344,14 @@ bool CapsManager::requestCaps(const Jid &jid)
     auto *disco = new JT_DiscoInfo(client_->rootTask());
     disco->setAllowCache(false);
     connect(disco, &JT_DiscoInfo::finished, this, &CapsManager::discoFinished);
-    connect(disco, &QObject::destroyed, this, [this, spec] { pendingSpecs_.remove(spec); });
+    const auto cleanup = connect(disco, &QObject::destroyed, this, [this, spec] { pendingSpecs_.remove(spec); });
+    connect(disco, &JT_DiscoInfo::finished, this, [this, spec, cleanup] {
+        // discoFinished has already processed the reply. Release the slot
+        // before notifying consumers so a retry can start immediately.
+        disconnect(cleanup);
+        pendingSpecs_.remove(spec);
+        emit capsRequestFinished(spec);
+    });
     disco->setProperty("_irisCapsRequestedNode", node);
     disco->setProperty("_irisCapsRequestedAlgorithm", int(*spec.hashAlgorithm()));
     disco->get(jid, node);
