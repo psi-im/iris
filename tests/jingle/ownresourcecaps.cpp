@@ -274,6 +274,19 @@ static void checkSharedRequest()
     stream.sent.clear();
     check(caps->requestCaps(peer) && !caps->requestCaps(other) && stream.sent.size() == 1,
           "A shared lookup sent duplicate requests");
+    using Result = CapsManager::Resolution;
+    QList<Result> outcomes;
+    QObject listener;
+    auto collect = [&](Result status) { outcomes.append(status); };
+    caps->resolveCaps(other, &listener, collect);
+    {
+        QObject cancelled;
+        caps->resolveCaps(other, &cancelled, collect);
+    }
+    caps->resolveCaps(peer, &listener, collect, 0);
+    QCoreApplication::processEvents();
+    check(outcomes == QList<Result> { Result::Timeout } && stream.sent.size() == 1,
+          "One deadline must not abort or duplicate shared discovery");
     auto reply = stream.sent.first();
     reply.setAttribute(QStringLiteral("from"), peer.full());
     reply.setAttribute(QStringLiteral("to"), client.jid().full());
@@ -287,9 +300,24 @@ static void checkSharedRequest()
     check(client.rootTask()->take(reply), "Disco error was not consumed");
     QCoreApplication::processEvents();
     check(completed == 1 && caps->features(peer).isEmpty(), "Error did not complete shared discovery");
+    check(outcomes == QList<Result> { Result::Timeout, Result::Failed }, "Wrong shared discovery callbacks");
     check(caps->requestCaps(other), "Completed lookup blocked immediate retry");
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     check(!caps->requestCaps(peer), "Old request destruction cleared the retry");
+    caps->resolveCaps(peer, &listener, collect);
+    auto *session = client.jingleManager()->newSession(peer);
+    int starts = 0;
+    QObject::connect(session, &Jingle::Session::initiated, &listener, [&] { ++starts; });
+    session->initiate();
+    session->initiate();
+    check(!starts && stream.sent.size() == 2, "Jingle did not join pending discovery");
+    caps->disableCaps(peer);
+    check(session->state() == Jingle::State::Finished && !starts && stream.sent.size() == 2,
+          "A departed occupant received Jingle signaling before an offer");
+    check(outcomes.size() == 3 && outcomes.last() == Result::Changed, "Departing occupant kept a pending waiter");
+    caps->updateDisco(other, item);
+    caps->resolveCaps(other, &listener, collect);
+    check(outcomes.size() == 4 && outcomes.last() == Result::Ready, "Verified cache hit was not synchronous");
 }
 
 int main(int argc, char **argv)

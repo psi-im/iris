@@ -26,6 +26,7 @@
 #include <QHash>
 #include <QPointer>
 #include <QSet>
+#include <functional>
 
 namespace XMPP {
 // Keep the complete verification tuple in hashed containers without allocating
@@ -110,6 +111,10 @@ public:
     void observeCaps(const Jid &jid, const CapsSpec &caps);
     // Explicit demand; false if cached, unavailable, disabled or in flight.
     bool requestCaps(const Jid &jid);
+    enum class Resolution { Ready, Unavailable, Failed, Timeout, Changed };
+    // Start or join verified discovery. Cached and unavailable results are
+    // synchronous. The deadline and context bound only this caller's wait.
+    void resolveCaps(const Jid &jid, QObject *context, std::function<void(Resolution)> done, int timeoutMs = 5000);
     void disableCaps(const Jid &jid);
     bool capsEnabled(const Jid &jid) const;
 
