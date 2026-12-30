@@ -470,6 +470,23 @@ void exerciseRoomProfile(Endpoint &alice, Endpoint &bob, const QString &profile,
         return;
     }
     check(job->success(), "Explicit room profile encryption failed");
+    if (profile == QStringLiteral("legacy")) {
+        check(alice.omemo->property("legacyGroupchatSupported").toBool(), "Missing Legacy groupchat support");
+        EncryptionContext full;
+        full.requireFullContent = true;
+        auto *refused = wait(session->encrypt(message.toStanza(&alice.client.stream()).element(), full), alice, bob);
+        check(!refused->success() && refused->error() == EncryptionJob::Error::Unsupported,
+              "Legacy room send discarded a full-content requirement");
+        auto edit = message.toStanza(&alice.client.stream());
+        auto replace = edit.element().ownerDocument().createElementNS(QStringLiteral("urn:xmpp:message-correct:0"),
+                                                                       QStringLiteral("replace"));
+        replace.setAttribute(QStringLiteral("id"), QStringLiteral("original"));
+        auto element = edit.element();
+        element.appendChild(replace);
+        refused = wait(session->encrypt(element), alice, bob);
+        check(!refused->success() && refused->error() == EncryptionJob::Error::Unsupported,
+              "Legacy room send accepted an unprotected correction");
+    }
     QDomDocument wire;
     auto outer = wire.importNode(job->stanza(), true).toElement();
     wire.appendChild(outer);

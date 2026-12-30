@@ -4333,8 +4333,9 @@ QString                        OmemoEncryption::id() const { return methodId(); 
 QString                        OmemoEncryption::name() const { return QStringLiteral("OMEMO"); }
 EncryptionMethod::Capabilities OmemoEncryption::capabilities() const
 {
-    return supportedProtocols().testFlag(OmemoProtocol::Omemo2) ? XmppStanza | Groupchat | FullContent
-                                                                : Capabilities(XmppStanza | Groupchat);
+    if (supportedProtocols().testFlag(OmemoProtocol::Omemo2))
+        return XmppStanza | Groupchat | FullContent;
+    return legacyGroupchatSupported() ? XmppStanza | Groupchat : Capabilities(XmppStanza);
 }
 
 EncryptionMethod::GroupchatRequirements OmemoEncryption::groupchatRequirements() const
