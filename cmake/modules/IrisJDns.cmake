@@ -123,6 +123,12 @@ function(iris_configure_jdns)
         CACHE STRING "Qt major version used by QJDns (5 or 6)" FORCE)
     set(MULTI_QT OFF)
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    # Only the pinned checkout has a known version. Avoid git describe in
+    # that checkout (MSYS can expand its wildcard arguments). Local source
+    # overrides own their metadata, and a caller's explicit value wins.
+    if(NOT FETCHCONTENT_SOURCE_DIR_IRIS_JDNS AND "${JDNS_VERSION}" STREQUAL "")
+        set(JDNS_VERSION "${_iris_jdns_tag}")
+    endif()
     FetchContent_Declare(iris_jdns
         GIT_REPOSITORY https://github.com/psi-im/jdns.git
         GIT_TAG "${_iris_jdns_commit}")

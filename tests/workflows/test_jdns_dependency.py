@@ -14,7 +14,7 @@ MIN_VERSION = JDNS["minimum_version"]
 class JDnsSelection(unittest.TestCase):
     def configure(self, mode="AUTO", version=None, qt=6, reject_wrong_qt=True,
                   existing=False, commit=None, extra=(), export_target=True,
-                  android=False, bundled_metadata=True, reconfigure_commit=None, tag=None):
+                  android=False, bundled_metadata=True, reconfigure_commit=None, tag=None, pinned=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             modules = root / "cmake/modules"
@@ -28,10 +28,11 @@ class JDnsSelection(unittest.TestCase):
             if commit is not None:
                 lock["jdns"]["commit"] = commit
             (root / "dependencies.lock.json").write_text(json.dumps(lock))
-            bundled = root / "bundled"
-            bundled.mkdir()
+            bundled = root / "build/_deps/iris_jdns-src" if pinned else root / "bundled"
+            bundled.mkdir(parents=True)
             bundled_config = '''
 cmake_minimum_required(VERSION 3.19)
+message(STATUS "JDNS input version=[${JDNS_VERSION}]")
 add_library(qjdns INTERFACE)
 add_library(QJDns::QJDns ALIAS qjdns)
 '''
@@ -73,12 +74,18 @@ set_property(TARGET QJDns::QJDns PROPERTY INTERFACE_QJDNS_QT_MAJOR_VERSION %d)
 cmake_minimum_required(VERSION 3.19)
 project(jdns_selection NONE)
 set(QT_DEFAULT_MAJOR_VERSION 6)
-set(FETCHCONTENT_SOURCE_DIR_IRIS_JDNS "${CMAKE_SOURCE_DIR}/bundled")
+if(TEST_PINNED)
+    set(FETCHCONTENT_FULLY_DISCONNECTED ON)
+else()
+    set(FETCHCONTENT_SOURCE_DIR_IRIS_JDNS "${CMAKE_SOURCE_DIR}/bundled")
+endif()
 ''' + ('set(ANDROID TRUE)\n' if android else '') + setup + '''
 include("${CMAKE_SOURCE_DIR}/cmake/modules/IrisJDns.cmake")
 iris_configure_jdns()
 ''')
             command = ["cmake", "-S", str(root), "-B", str(root / "build")]
+            if pinned:
+                command.append("-DTEST_PINNED=ON")
             result = subprocess.run(command + (["-DIRIS_SYSTEM_JDNS=" + mode] if mode is not None else []) + list(extra),
                                     text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             if reconfigure_commit is not None and result.returncode == 0:
@@ -185,6 +192,17 @@ iris_configure_jdns()
         for tag in ("master", "v0.0.1"):
             with self.subTest(tag=tag):
                 self.assertNotEqual(self.configure(tag=tag).returncode, 0)
+
+    def test_version_only_injected_for_pinned_sources(self):
+        for pinned, extra, version in (
+            (True, (), JDNS["tag"]),
+            (False, (), ""),
+            (True, ("-DJDNS_VERSION=3.88.0",), "3.88.0"),
+        ):
+            with self.subTest(pinned=pinned, extra=extra):
+                result = self.configure(mode="OFF", pinned=pinned, extra=extra)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertIn(f"JDNS input version=[{version}]", result.stdout)
 
     def test_legacy_revision_override_cannot_override_lock(self):
         result = self.configure(mode="OFF", extra=("-DIRIS_JDNS_GIT_TAG=custom-ref",))
