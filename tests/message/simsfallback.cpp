@@ -93,6 +93,14 @@ int main(int argc, char **argv)
     Message::FallbackRange outside { 1, 5 };
     check(!outside.toUtf16(emoji, from, to), "Out of bounds range accepted");
 
+    const auto translated = parse(endpoint, QStringLiteral(
+        "<message xmlns='jabber:client' xml:lang='en'>"
+        "<fallback xmlns='urn:xmpp:fallback:0' for='urn:xmpp:reply:0'>"
+        "<body xml:lang='fr' start='0' end='9'/><body xml:lang='en' start='0' end='3'/></fallback>"
+        "<body>en answer</body><body xml:lang='fr'>francais réponse</body></message>"));
+    const auto selected = translated.bodyFallbacks(QStringLiteral("urn:xmpp:reply:0"));
+    check(selected.size() == 1 && selected.first().end == 3, "Foreign fallback removed selected-language text");
+
     // A fallback without children covers every body and subject; a range
     // with only one index is malformed and ignored.
     const auto whole       = parse(endpoint,
