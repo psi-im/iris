@@ -848,6 +848,7 @@ QString Message::subject(const QString &lang) const { return d ? d->subject.valu
 QString Message::subject(const QLocale &lang) const { return d ? d->subject.value(lang.bcp47Name()) : QString(); }
 
 StringMap Message::subjectMap() const { return d ? d->subject : StringMap(); }
+StringMap Message::bodyMap() const { return d ? d->body : StringMap(); }
 
 //! \brief Return body information.
 //!
