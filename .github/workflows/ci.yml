@@ -90,30 +90,17 @@ jobs:
           key: iris-linux-${{ matrix.name }}
           max-size: 500M
 
-      - name: Build the pinned PQOmemo SDK for the selected OMEMO suite
+      - name: Install pinned PQOmemo packages
         if: matrix.name == 'qt6-qca3-omemo' && needs.select-tests.outputs.omemo == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get install -y protobuf-compiler
-          revision=$(jq -er '.pqomemo.commit' dependencies.lock.json)
-          [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
-          git init "$RUNNER_TEMP/pqomemo"
-          cd "$RUNNER_TEMP/pqomemo"
-          git fetch --depth=1 https://github.com/psi-im/pqomemo.git "$revision"
-          git checkout --detach "$revision"
-          rustup toolchain install "$(cat rust-toolchain)" --profile minimal
-          bash ci/build.sh x86_64-unknown-linux-gnu
-          echo "PQ_DIR=$PWD/target/package-x86_64-unknown-linux-gnu/lib/cmake/PQOmemo" >> "$GITHUB_ENV"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash admin/install-pqomemo-debs.sh ubuntu-24.04
 
       - name: Configure
         shell: bash
         run: |
-          extra=()
-          if [[ -n "${PQ_DIR:-}" ]]; then
-            extra+=(-DIRIS_ENABLE_PQOMEMO=ON "-DPQOmemo_DIR=$PQ_DIR")
-          fi
-          cmake -S . -B build -G Ninja "${extra[@]}" \
+          cmake -S . -B build -G Ninja \
+            -DIRIS_ENABLE_PQOMEMO=${{ matrix.name == 'qt6-qca3-omemo' && needs.select-tests.outputs.omemo == 'true' && 'ON' || 'OFF' }} \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_INSTALL_PREFIX="$PWD/sdk" \

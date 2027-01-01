@@ -341,7 +341,10 @@ Configure with `-DIRIS_ENABLE_PQOMEMO=ON` and point `CMAKE_PREFIX_PATH` at
 the matching [PQOmemo SDK](https://github.com/psi-im/pqomemo). The SDK is
 AGPL-3.0-only. This option defaults to off. OpenSSL 3 with KMAC-256 and
 AES-256-GCM is required. Rust is only used when building the SDK from source.
-The test job pins the SDK source in `dependencies.lock.json`.
+Linux CI installs the released shared library and development package. It verifies
+the tag commit and each package SHA-256 against `dependencies.lock.json`.
+The Debian and Ubuntu builds enable PQ-OMEMO with libpqomemo-dev. The
+shared Iris library carries the runtime dependency on libpqomemo0.
 
 The implementation targets the [Monocles proto-XEP 0.0.16](https://codeberg.org/monocles/monocles_chat/src/branch/master/docs/proto-xep-omemo-pqxdh.md).
 It is an independent, explicitly selected `EncryptionMethod` with method ID

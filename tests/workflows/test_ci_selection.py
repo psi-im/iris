@@ -25,7 +25,7 @@ class Selection(unittest.TestCase):
 
     def test_pqomemo_routes_to_omemo(self):
         for path in ("src/xmpp/xmpp-im/xmpp_pqomemo_payload_p.h", "include/iris/xmpp_pqomemo.h",
-                     "tests/message/pqomemo.cpp"):
+                     "tests/message/pqomemo.cpp", "admin/install-pqomemo-debs.sh"):
             self.check([path], omemo=True)
 
     def test_omemo_routes_to_omemo(self):
