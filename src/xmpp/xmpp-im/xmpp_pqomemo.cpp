@@ -588,8 +588,13 @@ class PqOmemoSession final : public EncryptedSession {
             if (sending && !ctx.recipients.isEmpty() && ctx.recipients.first().bare() != to)
                 return Error::InvalidInput;
             auto root = xml.cloneNode(true).toElement();
-            root.setAttribute("from", from);
-            root.setAttribute("to", to);
+            // SCE binds bare JIDs. Keep the server-provided resources for application routing.
+            if (sending && !xml.hasAttribute("from"))
+                root.setAttribute("from", from);
+            if (sending && Jid(root.attribute("from")).bare() != s.owner)
+                return Error::InvalidInput;
+            if (!root.hasAttribute("to"))
+                root.setAttribute("to", to);
             EncryptionMetadata meta;
             meta.methodId                 = ns;
             meta.sender                   = Jid(from);
@@ -619,7 +624,6 @@ class PqOmemoSession final : public EncryptedSession {
                 auto outer = result.documentElement();
                 if (!xml.hasAttribute("from"))
                     outer.removeAttribute("from");
-                outer.setAttribute("to", xml.attribute("to"));
                 auto encrypted = add(outer, "encrypted"), header = add(encrypted, "header");
                 header.setAttribute("sid", s.id);
                 QList<Wrapped> wrapped;

@@ -9,7 +9,7 @@ static QDomElement message(const Jid &from, const Jid &to)
     auto         root = doc.createElementNS("jabber:client", "message");
     doc.appendChild(root);
     root.setAttribute("from", from.full());
-    root.setAttribute("to", to.bare());
+    root.setAttribute("to", to.full());
     root.setAttribute("type", "chat");
     auto body = doc.createElementNS("jabber:client", "body");
     body.appendChild(doc.createTextNode("hidden message"));
@@ -107,7 +107,8 @@ int main(int argc, char **argv)
     auto caps = EncryptionMethod::XmppStanza | EncryptionMethod::FullContent;
     auto tx = am->startSession(a.id(), caps, {}), rx = bm->startSession(b.id(), caps, {});
     check(tx && rx, "session");
-    auto sent = tx->encrypt(message(alice.jid, bob.jid));
+    const auto sender = alice.jid.withResource("desktop"), recipient = bob.jid.withResource("phone");
+    auto       sent = tx->encrypt(message(sender, recipient));
     check(sent->success(), "encrypt");
     auto xml = serialized(sent->stanza());
     check(bm->methodForStanza(xml) == &b, "dispatch");
@@ -129,6 +130,9 @@ int main(int argc, char **argv)
     fail          = false;
     auto received = rx->decrypt(xml);
     check(received->success(), "decrypt");
+    check(received->stanza().attribute("from") == sender.full()
+              && received->stanza().attribute("to") == recipient.full(),
+          "resource routing");
     check(received->metadata().fullContentAuthenticated
               && received->stanza().firstChildElement("body").text() == "hidden message"
               && received->stanza().firstChildElement("replace").attribute("id") == "private-id",
