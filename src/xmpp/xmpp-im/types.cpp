@@ -1261,6 +1261,18 @@ QList<Message::FallbackRange> Message::bodyFallbacks(const QString &forNamespace
     return ranges;
 }
 
+QList<QPair<int, int>> Message::bodyFallbackRangesUtf16(const QString &forNamespace) const
+{
+    QList<QPair<int, int>> result;
+    const auto             text = body();
+    for (const auto &range : bodyFallbacks(forNamespace)) {
+        int from, to;
+        if (range.toUtf16(text, from, to))
+            result.append({ from, to });
+    }
+    return result;
+}
+
 QString Message::originId() const { return d ? d->originId : QString(); }
 
 void Message::setOriginId(const QString &id) { MessageD()->originId = id; }

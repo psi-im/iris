@@ -93,6 +93,17 @@ int main(int argc, char **argv)
     Message::FallbackRange outside { 1, 5 };
     check(!outside.toUtf16(emoji, from, to), "Out of bounds range accepted");
 
+    Message positioned;
+    positioned.setBody(emoji);
+    const auto ns = QStringLiteral("urn:xmpp:sfs:0");
+    positioned.setFallbacks({ { ns, { range, outside }, {} },
+                              { QStringLiteral("urn:xmpp:reply:0"), { {} }, {} },
+                              { ns, { { 0, 1 }, { 1, 1 } }, {} } });
+    const QList<QPair<int, int>> expected { { 2, 3 }, { 0, 2 }, { 2, 2 } };
+    check(positioned.bodyFallbackRangesUtf16(ns) == expected, "Lost fallback order, boundaries or Unicode offsets");
+    check(positioned.bodyFallbackRangesUtf16(QStringLiteral("urn:xmpp:reply:0"))
+              == QList<QPair<int, int>> { { 0, 3 } }, "Whole-body fallback did not cover UTF-16 body");
+
     const auto translated = parse(endpoint, QStringLiteral(
         "<message xmlns='jabber:client' xml:lang='en'>"
         "<fallback xmlns='urn:xmpp:fallback:0' for='urn:xmpp:reply:0'>"
