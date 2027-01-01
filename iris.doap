@@ -351,7 +351,7 @@
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0172.html"/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>1.1</xmpp:version>
-        <xmpp:note xml:lang="en">Nickname fields in messages and presence subscription requests; application owns nickname choice and presentation.</xmpp:note>
+        <xmpp:note xml:lang="en">Iris encodes and parses nicknames in messages and presence subscription requests. PubSubManager supports reading, publishing and retracting PEP items and receiving notifications. Applications select the nickname node, advertise notification interests and manage display names and vCard synchronization.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
