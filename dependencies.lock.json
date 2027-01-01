@@ -4,6 +4,9 @@
     "commit": "14feae5bd5938202d407eca4263409ac5aab5cd3",
     "minimum_version": "3.1.1"
   },
+  "pqomemo": {
+    "commit": "1f1ae9bac208c6335fbf9d202850ebe388efd514"
+  },
   "qca": {
     "tag": "v3.5.4",
     "commit": "e51b5da90d8bd0869cf5c55579b3edeb5edaedb8",

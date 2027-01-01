@@ -90,10 +90,30 @@ jobs:
           key: iris-linux-${{ matrix.name }}
           max-size: 500M
 
+      - name: Build the pinned PQOmemo SDK for the selected OMEMO suite
+        if: matrix.name == 'qt6-qca3-omemo' && needs.select-tests.outputs.omemo == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y protobuf-compiler
+          revision=$(jq -er '.pqomemo.commit' dependencies.lock.json)
+          [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+          git init "$RUNNER_TEMP/pqomemo"
+          cd "$RUNNER_TEMP/pqomemo"
+          git fetch --depth=1 https://github.com/psi-im/pqomemo.git "$revision"
+          git checkout --detach "$revision"
+          rustup toolchain install "$(cat rust-toolchain)" --profile minimal
+          bash ci/build.sh x86_64-unknown-linux-gnu
+          echo "PQ_DIR=$PWD/target/package-x86_64-unknown-linux-gnu/lib/cmake/PQOmemo" >> "$GITHUB_ENV"
+
       - name: Configure
         shell: bash
         run: |
-          cmake -S . -B build -G Ninja \
+          extra=()
+          if [[ -n "${PQ_DIR:-}" ]]; then
+            extra+=(-DIRIS_ENABLE_PQOMEMO=ON "-DPQOmemo_DIR=$PQ_DIR")
+          fi
+          cmake -S . -B build -G Ninja "${extra[@]}" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_INSTALL_PREFIX="$PWD/sdk" \
@@ -124,7 +144,7 @@ jobs:
           ctest --test-dir build --output-on-failure --no-tests=error -R '^nettool_'
           ctest --test-dir build --output-on-failure --no-tests=error \
             -R '^(message_|iris_mamtask$|iris_muc_lifecycle$|core_protocol_errors$|own_resource_caps$|jingle_extdiscoaddress$)' \
-            -E '^message_rttomemo$'
+            -E '^message_(rttomemo|pqomemo)$'
 
       - name: Additional OMEMO regression tests
         if: matrix.name == 'qt6-qca3-omemo' && needs.select-tests.outputs.omemo == 'true'
@@ -132,9 +152,9 @@ jobs:
         run: |
           cmake --build build --parallel 4 --target \
             iris_muc_omemo_test iris_mam_omemo_test omemo_jet_test omemo_dtls_test omemo_bundle_item_test \
-            omemo_element_test omemo_sxe_test message_rttomemo_test
+            omemo_element_test omemo_sxe_test message_rttomemo_test message_pqomemo_test
           ctest --test-dir build --output-on-failure --no-tests=error \
-            -R '^(iris_muc_omemo|iris_mam_omemo|omemo_jet|omemo_dtls|omemo_bundle_item|omemo_element|omemo_sxe|message_rttomemo)$'
+            -R '^(iris_muc_omemo|iris_mam_omemo|omemo_jet|omemo_dtls|omemo_bundle_item|omemo_element|omemo_sxe|message_rttomemo|message_pqomemo)$'
 
       - name: Generic live stanza regressions and selected JinglePub cases
         if: matrix.qt_major == 6
