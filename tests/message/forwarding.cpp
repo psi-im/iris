@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "fixture.h"
+#include <iris/xmpp_carbons.h>
 #include <iris/xmpp_forwarding.h>
+#include <iris/xmpp_task.h>
 #include <iris/xmpp_xmlcommon.h>
 #include <QCoreApplication>
 #include <QtCrypto>
@@ -79,11 +81,33 @@ int main(int argc, char **argv)
     Forwarding archived;
     check(archived.fromXml(doc.documentElement(), &endpoint.client), "Archive envelope rejected");
     check(!archived.message().wasEncrypted(), "Quoted EME was applied to the archive envelope");
-    archived.setType(Forwarding::ForwardedCarbonsReceived);
-    Message carbon;
-    carbon.setForwarded(archived);
-    check(carbon.displayMessage().body() == "comment"
-              && carbon.displayMessage().forwarded().message().body() == "quoted",
-          "Transport wrapper and manual quote interfered");
+    // Exercise the actual subscriber chain in both directions. A manual
+    // quote must never become a second delivery or determine the peer JID.
+    QList<Message> delivered;
+    auto &client = endpoint.client;
+    QObject::connect(&client, &Client::messageReceived, &app, [&](const Message &m) { delivered.append(m); });
+    client.carbonsManager()->setEnabled(true);
+    for (bool sentCopy : { false, true }) {
+        const auto direction = sentCopy ? QStringLiteral("sent") : QStringLiteral("received");
+        const auto peer = QStringLiteral("bob@example.test");
+        const auto me = QStringLiteral("alice@example.test/mobile");
+        const auto content = QStringLiteral("<message xmlns='jabber:client' from='%1' to='%2'>"
+                                            "<body>comment</body>%3</message>")
+                                 .arg(sentCopy ? me : peer, sentCopy ? peer : me, wrapper.arg(inner));
+        const auto carbon = QStringLiteral("<message xmlns='jabber:client' from='alice@example.test' "
+                                           "to='alice@example.test/desktop'><%1 xmlns='urn:xmpp:carbons:2'>"
+                                           "%2</%1></message>").arg(direction, wrapper.arg(content));
+        check(XMLHelper::parseDocument(doc, carbon, true), "Invalid carbon fixture");
+        check(client.rootTask()->take(doc.documentElement()) && delivered.size() == 1, "Carbon dispatch failed");
+        const auto copy = delivered.takeFirst();
+        check(copy.forwarded().isCarbons() && copy.displayJid().bare() == peer
+                  && copy.displayMessage().body() == "comment"
+                  && copy.displayMessage().forwarded().message().body() == "quoted",
+              "Transport wrapper and manual quote interfered");
+    }
+    check(XMLHelper::parseDocument(doc, outside.arg(QString()), true), "Invalid follow-up fixture");
+    check(client.rootTask()->take(doc.documentElement()) && delivered.size() == 1
+              && delivered.first().forwarded().type() == Forwarding::ForwardedNone,
+          "Forward state leaked into the next delivery");
     return 0;
 }
