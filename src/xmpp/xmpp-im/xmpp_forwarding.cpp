@@ -112,7 +112,7 @@ bool Forwarding::fromXml(const QDomElement &e, Client *client)
                 correct = true;
             }
         } else if (child.tagName() == QString::fromLatin1("delay") && child.namespaceURI() == xmlns_delay) {
-            ts_ = QDateTime::fromString(child.attribute(QString::fromLatin1("stamp")), Qt::ISODate);
+            ts_ = XMLHelper::parseXmppDateTime(child.attribute(QString::fromLatin1("stamp")));
         }
         child = child.nextSiblingElement();
     }
@@ -189,10 +189,9 @@ Forwarding Forwarding::quotedMessage(const QDomElement &wrapper)
     for (auto e = wrapper.firstChildElement(); !e.isNull(); e = e.nextSiblingElement()) {
         if (isElementNS(e, xmlns_delay, QStringLiteral("delay"))) {
             const auto stamp = e.attribute(QStringLiteral("stamp"));
-            static const QRegularExpression utc(QStringLiteral("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]+)?Z$"));
-            if (delay.isValid() || !e.firstChildElement().isNull() || !utc.match(stamp).hasMatch())
+            if (delay.isValid() || !e.firstChildElement().isNull())
                 return {};
-            delay = QDateTime::fromString(stamp, Qt::ISODateWithMs);
+            delay = XMLHelper::parseXmppDateTime(stamp);
             if (!delay.isValid())
                 return {};
         } else if (message.isNull() && isElementNS(e, clientNS, QStringLiteral("message"))) {

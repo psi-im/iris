@@ -85,7 +85,12 @@ int main(int argc, char **argv)
     const auto subjectOnly = parse(outside.arg(wrapper.arg("<message xmlns='jabber:client'><subject>topic</subject></message>")));
     check(subjectOnly.forwarded().message().subject() == "topic", "Subject-only quote lost");
     const auto delay = QStringLiteral("<delay xmlns='urn:xmpp:delay' stamp='2026-01-01T00:00:00Z'/>");
+    const auto offset = parse(outside.arg(wrapper.arg(
+        "<delay xmlns='urn:xmpp:delay' stamp='2026-01-01T02:30:00+02:30'/>" + inner)));
+    check(offset.forwarded().timeStamp().toUTC().toString(Qt::ISODate) == "2026-01-01T00:00:00Z",
+          "Explicit offset lost in a manual quote");
     for (const auto &bad : { wrapper.arg(delay + delay + inner),
+                             wrapper.arg("<delay xmlns='urn:xmpp:delay' stamp='2026-01-01T00:00Z'/>" + inner),
                              wrapper.arg("<delay xmlns='urn:xmpp:delay' stamp='bad'/>" + inner),
                              wrapper.arg("<delay xmlns='wrong'/>" + inner),
                              wrapper.arg("<x>" + inner + "</x>"),
