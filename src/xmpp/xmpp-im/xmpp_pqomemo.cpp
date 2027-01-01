@@ -335,7 +335,7 @@ QString                        PqOmemoEncryption::namespaceUri() { return ns; }
 QString                        PqOmemoEncryption::devicesNode() { return ns + ":devices"; }
 QString                        PqOmemoEncryption::bundlesNode() { return ns + ":bundles"; }
 QString                        PqOmemoEncryption::id() const { return ns; }
-QString                        PqOmemoEncryption::name() const { return QStringLiteral("PQ-OMEMO2"); }
+QString                        PqOmemoEncryption::name() const { return QStringLiteral("PQ-OMEMO"); }
 EncryptionMethod::Capabilities PqOmemoEncryption::capabilities() const { return XmppStanza | FullContent; }
 Features                       PqOmemoEncryption::features() const
 {
@@ -667,7 +667,7 @@ class PqOmemoSession final : public EncryptedSession {
                 eme.setAttribute("namespace", ns);
                 outer.appendChild(eme);
                 auto body = result.createElementNS(clientNs, "body");
-                body.appendChild(result.createTextNode("This message is encrypted with PQ-OMEMO2."));
+                body.appendChild(result.createTextNode("This message is encrypted with PQ-OMEMO."));
                 outer.appendChild(body);
                 meta.senderDeviceId = s.id;
                 meta.senderKey      = method->fingerprint();

@@ -81,6 +81,7 @@ int main(int argc, char **argv)
     });
     PqOmemoEncryption b(bob.jid, bob.trust, save);
     check(a.setup({}) && b.setup({}), "create devices");
+    check(a.name() == QStringLiteral("PQ-OMEMO"), "PQ display name");
     auto am = alice.client.encryptionManager(), bm = bob.client.encryptionManager();
     check(am->registerMethod(&a) && bm->registerMethod(&b), "registration");
     check(wait(a.publish(&alice.client), alice, bob)->success(), "Alice PEP publication");
