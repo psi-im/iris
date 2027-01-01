@@ -373,6 +373,7 @@ a message on either classical profile.
 
 The first integration supports direct messages and other devices on the
 same account. It does not implement MUC, automatic healing/heartbeat sends,
-or an end-user trust UI. Tests use in-memory PEP, protocol vectors and two
-independent endpoints with multiple devices. Interoperability with an
+or an end-user trust UI. Tests cover protocol vectors, in-memory PEP and a live
+Prosody exchange with two accounts, three devices and sent and received
+Carbons. Interoperability with an
 external Monocles client still needs validation before production use.

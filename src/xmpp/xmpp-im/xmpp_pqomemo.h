@@ -36,6 +36,7 @@ public:
     Availability      availability(const Jid &peer) const override;
 
 private:
+    EncryptionJob::Error applyBundles(const Jid &owner, const QMap<quint32, QDomElement> &bundles);
     friend class PqOmemoSession;
     class Private;
     std::unique_ptr<Private> d;

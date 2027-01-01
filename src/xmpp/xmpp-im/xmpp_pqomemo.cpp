@@ -239,7 +239,7 @@ namespace {
         pq_context value;
         Context(const State &s, const QString &jid, quint32 id, const Peer &peer) :
             local(s.owner.toUtf8()), remote(jid.toUtf8()), value { { view(local), s.id, s.id },
-                                                                   { view(remote), id, id },
+                                                                   { view(remote), id, 0 },
                                                                    view(s.ecSecret),
                                                                    { view(peer.ec), view(peer.pq) },
                                                                    view(peer.session) }
@@ -268,13 +268,13 @@ namespace {
 }
 class PqOmemoEncryption::Private {
 public:
-    State                   state;
-    EncryptionTrustStorage &trust;
-    Commit                  commit;
-    bool                    busy = false;
-    QSet<QString>           refreshing;
-    QSet<QString>           stale;
-    bool                    publishing = false;
+    State                                   state;
+    EncryptionTrustStorage                 &trust;
+    Commit                                  commit;
+    bool                                    busy = false;
+    QHash<QString, QPointer<EncryptionJob>> refreshing;
+    QSet<QString>                           stale;
+    QPointer<EncryptionJob>                 publishing;
     Private(const Jid &owner, EncryptionTrustStorage &t, Commit c) : trust(t), commit(std::move(c))
     {
         state.owner = owner.bare();
@@ -393,27 +393,32 @@ QDomElement PqOmemoEncryption::bundle() const
 }
 bool PqOmemoEncryption::setBundles(const Jid &owner, const QMap<quint32, QDomElement> &bundles)
 {
+    return applyBundles(owner, bundles) == Error::None;
+}
+EncryptionJob::Error PqOmemoEncryption::applyBundles(const Jid &owner, const QMap<quint32, QDomElement> &bundles)
+{
     if (!deviceId() || !owner.isValid() || d->busy || bundles.size() > MaxDevices)
-        return false;
+        return Error::InvalidInput;
     QScopedValueRollback<bool> guard(d->busy, true);
     auto                       s   = d->state;
     auto                       jid = owner.bare();
-    QMap<quint32, Peer>        peers;
+    d->stale.insert(jid);
+    QMap<quint32, Peer> peers;
     for (auto it = bundles.cbegin(); it != bundles.cend(); ++it) {
         const auto id = it.key();
         if (!device(id))
-            return false;
+            return Error::ProtocolError;
         if (jid == s.owner && id == s.id) {
             if (fingerprint(it.value()) != fingerprint())
-                return false;
+                return Error::ProtocolError;
             continue;
         }
         Bundle b;
         if (!b.parse(it.value()))
-            return false;
+            return Error::ProtocolError;
         Peer p { b.ec, b.pq, {} };
         if (!d->trusted(jid, p))
-            return false;
+            return Error::UntrustedIdentity;
         const auto          old = s.peers.value(jid).value(id);
         auto                ec = data(child(it.value(), "ik-sig"), 64), pq = data(child(it.value(), "pq-sig"), 4627);
         std::vector<pq_key> refs;
@@ -422,15 +427,15 @@ bool PqOmemoEncryption::setBundles(const Jid &owner, const QMap<quint32, QDomEle
         Context             ctx(s, jid, id, p);
         Result              r(pq_start(ctx.value, b.manifest(refs), view(ec), view(pq), pk.ref()));
         if (!r)
-            return false;
+            return Error::AuthenticationFailed;
         p.session = old.ec == p.ec && old.pq == p.pq ? old.session : field(r, 0);
         peers.insert(id, p);
     }
     s.peers.insert(jid, peers);
     if (!d->store(s))
-        return false;
+        return Error::StorageError;
     d->stale.remove(jid);
-    return true;
+    return Error::None;
 }
 
 namespace {
@@ -791,8 +796,8 @@ EncryptionJob *PqOmemoEncryption::publish(Client *client)
         job->fail(Error::InvalidInput, "Invalid local device");
         return job;
     }
-    d->publishing = true;
-    connect(job, &EncryptionJob::finished, this, [this]() { d->publishing = false; });
+    d->publishing = job;
+    connect(job, &EncryptionJob::finished, this, [this]() { d->publishing.clear(); });
     if (QDateTime::currentSecsSinceEpoch() - d->state.rotated >= 30 * 86400) {
         QScopedValueRollback<bool> guard(d->busy, true);
         auto                       next = d->state;
@@ -856,11 +861,11 @@ EncryptionJob *PqOmemoEncryption::refresh(Client *client, const Jid &owner)
         return job;
     }
     const auto jid = owner.bare();
-    if (d->refreshing.contains(jid)) {
+    if (d->refreshing.value(jid)) {
         job->fail(Error::Cancelled, "Refresh already in progress");
         return job;
     }
-    d->refreshing.insert(jid);
+    d->refreshing.insert(jid, job);
     d->stale.insert(jid);
     connect(job, &EncryptionJob::finished, this, [this, jid]() { d->refreshing.remove(jid); });
     auto manager = QPointer<PubSubManager>(client->pubSubManager());
@@ -908,8 +913,8 @@ EncryptionJob *PqOmemoEncryption::refresh(Client *client, const Jid &owner)
                             EncryptionMetadata meta;
                             meta.methodId = ns;
                             meta.details.insert("fingerprints", prints);
-                            if (!setBundles(owner, bundles)) {
-                                job->fail(Error::UntrustedIdentity, "PQ bundle set not accepted", meta);
+                            if (auto error = applyBundles(owner, bundles); error != Error::None) {
+                                job->fail(error, "PQ bundle set not accepted", meta);
                                 return;
                             }
                             job->complete(list, meta);

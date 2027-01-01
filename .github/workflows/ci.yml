@@ -180,7 +180,7 @@ jobs:
           set -euo pipefail
           cmake --build build --parallel 4 --target iris_omemo_prosody_client
           bin=build/tests/integration/omemo-prosody/iris_omemo_prosody_client
-          for profile in omemo2 legacy; do
+          for profile in omemo2 legacy pqomemo; do
             bash tests/integration/prosody-common/run.sh "$profile" "$bin"
           done
 

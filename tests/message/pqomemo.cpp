@@ -97,7 +97,13 @@ int main(int argc, char **argv)
     kem.removeChild(kem.firstChildElement());
     check(!a.setBundles(bob.jid, { { b.deviceId(), bad } }), "tampered KEM list");
     check(wait(a.refresh(&alice.client, bob.jid), alice, bob)->success(), "Alice PEP discovery");
-    check(wait(b.refresh(&bob.client, alice.jid), alice, bob)->success(), "Bob PEP discovery");
+    const auto original = sb;
+    fail                = true;
+    check(wait(b.refresh(&bob.client, alice.jid), alice, bob)->error() == EncryptionJob::Error::StorageError
+              && sb == original,
+          "PEP storage failure");
+    fail = false;
+    check(wait(b.refresh(&bob.client, alice.jid), alice, bob)->success(), "Bob PEP discovery retry");
     auto caps = EncryptionMethod::XmppStanza | EncryptionMethod::FullContent;
     auto tx = am->startSession(a.id(), caps, {}), rx = bm->startSession(b.id(), caps, {});
     check(tx && rx, "session");
