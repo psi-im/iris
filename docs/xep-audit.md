@@ -281,9 +281,9 @@ PEP publication, retrieval and event delivery via generic PubSubManager, discove
 
 ### [XEP-0172](https://xmpp.org/extensions/xep-0172.html) — 1.1 — complete
 
-Nickname fields in messages and presence subscription requests; application owns nickname choice and presentation.
+Iris encodes and parses nicknames in messages and presence subscription requests. PubSubManager supports reading, publishing and retracting PEP items and receiving notifications. Applications select the nickname node, advertise notification interests and manage display names and vCard synchronization.
 
-**Evidence / follow-up:** Message nick codec in types.cpp; JT_Presence::sub and subscription presence parser in xmpp_tasks.cpp. Generic PubSub supports historical PEP use if desired; no dedicated UI or nickname registry required.
+**Evidence / follow-up:** See the message nickname codec in `types.cpp`, subscription presence handling in `xmpp_tasks.cpp`, and `PubSubManager::items`, `publish`, `retract` and `eventReceived` in `xmpp_pubsub.h`.
 
 ### [XEP-0223](https://xmpp.org/extensions/xep-0223.html) — 1.1.1 — complete
 
