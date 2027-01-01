@@ -335,7 +335,7 @@ Iris handles empty OMEMO session-management messages and live
 key-exchange acknowledgements, including the XEP-0384 heartbeat at
 counter 53 or greater on the first message for a ratchet key.
 
-## Experimental PQ-OMEMO2 (Monocles)
+## Experimental PQ-OMEMO (Monocles)
 
 Configure with `-DIRIS_ENABLE_PQOMEMO=ON` and point `CMAKE_PREFIX_PATH` at
 the matching [PQOmemo SDK](https://github.com/psi-im/pqomemo). The SDK is
