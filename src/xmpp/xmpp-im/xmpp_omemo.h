@@ -146,6 +146,7 @@ public:
      * and profileErrors (QVariantMap), keyed by wire-profile name.
      */
     EncryptionJob *setUp(const QString &deviceLabel = {});
+    EncryptionJob *setUp(const QString &deviceLabel, bool forceBundlePublication);
 
     /** Refresh a PEP device list and optionally learn the bundle identities without creating sessions. */
     EncryptionJob *refreshDevices(const Jid &owner, OmemoProtocol protocol, bool fetchBundles = false);

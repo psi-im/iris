@@ -287,8 +287,7 @@ void exercisePepDiscovery(Endpoint &peer, bool legacyAvailable)
           "reconnect changed the stored identity");
     check(pepOperations(sent, QStringLiteral("items"), LegacyList).size() == 1
               && pepOperations(sent, QStringLiteral("publish"), LegacyList).isEmpty()
-              && pepOperations(sent, QStringLiteral("publish"), OmemoEncryption::legacyBundleNode(saved.id)).size()
-                  == 1,
+              && pepOperations(sent, QStringLiteral("publish"), OmemoEncryption::legacyBundleNode(saved.id)).isEmpty(),
           "old PEP reconnect did not reuse the unchanged device list");
     check(pepOperations(sent, QStringLiteral("publish"), BundleNode).isEmpty()
               && pepOperations(sent, QStringLiteral("configure"), BundleNode).isEmpty(),
@@ -713,6 +712,10 @@ void exerciseLists(Endpoint &peer, OmemoProtocol protocol)
     };
     check(wait(device.omemo->setUp(), device, peer)->success() && active(device, protocol, other),
           "restored identity did not read the latest list item");
+    const auto bundleNode = legacy ? OmemoEncryption::legacyBundleNode(id) : BundleNode;
+    check(pepOperations(sent, QStringLiteral("publish"), bundleNode).isEmpty()
+              && pepOperations(sent, QStringLiteral("items"), bundleNode).size() == 1,
+          "reconnect rewrote a matching bundle or skipped validation");
     const auto reads = pepOperations(sent, QStringLiteral("items"), node);
     check(reads.size() == 1
               && reads.constFirst()
@@ -765,6 +768,9 @@ void exerciseLists(Endpoint &peer, OmemoProtocol protocol)
     check(pepOperations(sent, QStringLiteral("items"), node).isEmpty()
               && pepOperations(sent, QStringLiteral("publish"), node).size() == 1,
           "a label update sent the wrong number of list IQs");
+    check(pepOperations(sent, QStringLiteral("publish"), bundleNode).isEmpty()
+              && pepOperations(sent, QStringLiteral("items"), bundleNode).isEmpty(),
+          "rename transferred an unchanged bundle");
     const auto renamed = pep.value(owner).value(node).value(Current);
     const auto sibling = listed(renamed, newer);
     check(listed(renamed, id).attribute(QStringLiteral("label")) == QStringLiteral("Renamed")
@@ -786,6 +792,30 @@ void exerciseLists(Endpoint &peer, OmemoProtocol protocol)
     check(wait(device.omemo->setUp(), device, peer)->success() && active(device, protocol, other)
               && !active(device, protocol, newer) && pepOperations(sent, QStringLiteral("items"), node).isEmpty(),
           "a previous-connection response invalidated the new snapshot");
+    sent.clear();
+    check(wait(device.omemo->setUp({}, true), device, peer)->success()
+              && pepOperations(sent, QStringLiteral("publish"), bundleNode).size() == 1,
+          "explicit bundle repair was suppressed");
+    restartMethod(device);
+    pep[owner][bundleNode].clear();
+    sent.clear();
+    rejectPepWrite = [&](const QString &target) { return target == bundleNode; };
+    check(!wait(device.omemo->setUp(), device, peer)->success()
+              && !pepOperations(sent, QStringLiteral("publish"), bundleNode).isEmpty(),
+          "missing bundle was ignored");
+    rejectPepWrite = {};
+    sent.clear();
+    check(wait(device.omemo->setUp(), device, peer)->success()
+              && pepOperations(sent, QStringLiteral("publish"), bundleNode).size() == 1
+              && !pep.value(owner).value(bundleNode).isEmpty(), "missing bundle retry failed");
+    restartMethod(device);
+    auto staleBundle = pep[owner][bundleNode].begin().value();
+    auto prekeys = staleBundle.firstChildElement(QStringLiteral("prekeys"));
+    prekeys.removeChild(prekeys.firstChildElement());
+    sent.clear();
+    check(wait(device.omemo->setUp(), device, peer)->success()
+              && pepOperations(sent, QStringLiteral("publish"), bundleNode).size() == 1,
+          "incomplete bundle on the server was not repaired");
     onStanza = {};
 }
 }

@@ -3,6 +3,7 @@
 #include "xmpp_omemolabel_p.h"
 #include "../xmpp-core/parser.h"
 #include "xmpp_client.h"
+#include "xmpp_tasks.h"
 #include "xmpp_xmlcommon.h"
 #include "xmpp_pqomemo_payload_p.h"
 #include "xmpp_pubsub.h"
@@ -122,6 +123,19 @@ namespace {
             for (const auto &k : oneTime)
                 refs.push_back(k.ref());
             return { spk.ref(), kem.ref(), refs.data(), refs.size() };
+        }
+        // Stable across randomized manifest signatures and session changes.
+        Bytes revision(quint32 id) const
+        {
+            Bytes       bytes;
+            QDataStream out(&bytes, QIODevice::WriteOnly);
+            out.setVersion(QDataStream::Qt_5_15);
+            out << id << ec << pq << spk.id << spk.pub << spk.sig << kem.id << kem.pub << kem.sig;
+            for (const auto &k : pre)
+                out << k.id << k.pub;
+            for (const auto &k : oneTime)
+                out << k.id << k.pub << k.sig;
+            return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
         }
         bool parse(const QDomElement &e)
         {
@@ -805,11 +819,21 @@ namespace {
         return OmemoLabel::verifySignalLabel(identity, label, signature) ? label : QString();
     }
 #endif
-    bool parseList(PubSubItemsTask *task, QDomElement &list, QSet<quint32> &ids)
+    Bytes signaturesDigest(const QDomElement &payload)
+    {
+        return QCryptographicHash::hash(data(child(payload, "ik-sig"), 64) + data(child(payload, "pq-sig"), 4627),
+                                        QCryptographicHash::Sha256);
+    }
+
+    QDomElement currentList(PubSubItemsTask *task)
     {
         if (!task->success() || task->items().size() != 1 || task->items().first().id() != "current")
-            return false;
-        list = task->items().first().payload();
+            return { };
+        return task->items().first().payload();
+    }
+
+    bool parseList(const QDomElement &list, QSet<quint32> &ids)
+    {
         if (list.localName() != "devices" || list.namespaceURI() != ns)
             return false;
         for (auto e = list.firstChildElement(); !e.isNull(); e = e.nextSiblingElement()) {
@@ -823,18 +847,40 @@ namespace {
         return true;
     }
 }
-EncryptionJob *PqOmemoEncryption::publish(Client *client) { return publishDevice(client, {}); }
+bool PqOmemoEncryption::sameDeviceList(const QDomElement &a, const QDomElement &b)
+{
+    QSet<quint32> left, right;
+    if (!parseList(a, left) || !parseList(b, right) || left != right)
+        return false;
+    for (auto id : left) {
+        const auto x = listed(a, id), y = listed(b, id);
+        if (x.attribute("label") != y.attribute("label") || x.attribute("labelsig") != y.attribute("labelsig"))
+            return false;
+    }
+    return true;
+}
+
+EncryptionJob *PqOmemoEncryption::publish(Client *client)
+{
+    Publication options;
+    options.mode = PublicationMode::Force;
+    return synchronize(client, options);
+}
 #ifdef IRIS_ENABLE_OMEMO
 bool PqOmemoEncryption::isValidDeviceLabel(const QString &label) { return validLabel(label); }
 
 EncryptionJob *PqOmemoEncryption::publish(Client *client, const QString &label)
 {
-    return publishDevice(client, label.isEmpty() ? QStringLiteral("") : label);
+    Publication options;
+    options.mode  = PublicationMode::Force;
+    options.label = label.isEmpty() ? QStringLiteral("") : label;
+    return synchronize(client, options);
 }
 #endif
-EncryptionJob *PqOmemoEncryption::publishDevice(Client *client, const QString &label)
+EncryptionJob *PqOmemoEncryption::synchronize(Client *client, const Publication &options)
 {
-    auto job = new EncryptionJob(this);
+    const auto label = options.label;
+    auto       job   = new EncryptionJob(this);
     if (!client || !deviceId() || client->jid().bare() != d->state.owner || d->busy || d->publishing) {
         job->fail(Error::InvalidInput, "Invalid local device");
         return job;
@@ -855,76 +901,144 @@ EncryptionJob *PqOmemoEncryption::publishDevice(Client *client, const QString &l
             return job;
         }
     }
-    auto payload = bundle();
-    if (payload.isNull()) {
-        job->fail(Error::CryptoError, "Unable to sign PQ bundle");
-        return job;
-    }
-    const auto    owner   = d->state.owner;
-    auto          manager = QPointer<PubSubManager>(client->pubSubManager());
-    PubSubOptions opts { { "pubsub#access_model", { "open" } }, { "pubsub#max_items", { "max" } } };
-    request(manager->publish(owner, bundlesNode(), PubSubItem(QString::number(deviceId()), payload), opts), job,
-            [this, owner, job, manager, label](PubSubPublishTask *published) {
-                if (!published->success() || !manager) {
-                    job->fail(Error::NetworkError, published->statusString());
-                    return;
-                }
-                request(manager->items(owner, devicesNode(), {}, 1), job,
-                        [this, owner, job, manager, label](PubSubItemsTask *read) {
-                            QDomElement   list;
-                            QSet<quint32> ids;
-                            if (!read->success() && read->error().condition == Stanza::Error::ErrorCond::ItemNotFound) {
-                                QDomDocument doc;
-                                list = doc.createElementNS(ns, "devices");
-                                doc.appendChild(list);
-                            } else if (!parseList(read, list, ids)) {
-                                job->fail(Error::NetworkError, "Cannot safely merge PQ device list");
-                                return;
-                            }
-                            auto own = listed(list, deviceId());
-                            const bool adding = own.isNull();
-                            if (!manager || (adding && ids.size() >= MaxDevices)) {
-                                job->fail(Error::ProtocolError, "Cannot add PQ device");
-                                return;
-                            }
-                            if (adding) {
-                                own = add(list, "device");
-                                own.setAttribute("id", deviceId());
-                            }
-                            bool changed = adding;
+    const auto owner    = d->state.owner;
+    const auto itemId   = QString::number(deviceId());
+    const auto revision = d->state.revision(deviceId());
+    const auto report   = [progress = options.progress](PublicationStage stage) {
+        if (progress)
+            progress(stage);
+    };
+    auto       manager  = QPointer<PubSubManager>(client->pubSubManager());
+    const auto announce = [this, job, manager, owner, label, report](const Bytes &receipt) {
+        EncryptionMetadata meta;
+        meta.details.insert("bundleReceipt", receipt);
+        report(PublicationStage::ReadDevices);
+        request(manager->items(owner, devicesNode(), { }, 1), job,
+                [this, owner, job, manager, label, report, meta](PubSubItemsTask *read) {
+                    auto          list = currentList(read);
+                    QSet<quint32> ids;
+                    if ((read->success() && read->items().isEmpty())
+                        || (!read->success() && read->error().condition == Stanza::Error::ErrorCond::ItemNotFound)) {
+                        QDomDocument doc;
+                        list = doc.createElementNS(ns, "devices");
+                        doc.appendChild(list);
+                    } else if (!parseList(list, ids)) {
+                        job->fail(Error::NetworkError, "Cannot safely merge PQ device list");
+                        return;
+                    }
+                    auto       own    = listed(list, deviceId());
+                    const bool adding = own.isNull();
+                    if (!manager || (adding && ids.size() >= MaxDevices)) {
+                        job->fail(Error::ProtocolError, "Cannot add PQ device");
+                        return;
+                    }
+                    if (adding) {
+                        own = add(list, "device");
+                        own.setAttribute("id", deviceId());
+                    }
+                    bool changed = adding;
 #ifdef IRIS_ENABLE_OMEMO
-                            if (!label.isNull() && label.isEmpty()) {
-                                changed |= own.hasAttribute("label") || own.hasAttribute("labelsig");
-                                own.removeAttribute("label");
-                                own.removeAttribute("labelsig");
-                            } else if (!label.isEmpty() && verifiedLabel(own, d->state.ec) != label) {
-                                const auto signature = OmemoLabel::signSignalLabel(d->state.ecSecret, label);
-                                if (!OmemoLabel::verifySignalLabel(d->state.ec, label, signature)) {
-                                    job->fail(Error::CryptoError, "Cannot sign PQ device name");
-                                    return;
-                                }
-                                own.setAttribute("label", label);
-                                own.setAttribute("labelsig", QString::fromLatin1(signature.toBase64()));
-                                changed = true;
-                            }
+                    if (!label.isNull() && label.isEmpty()) {
+                        changed |= own.hasAttribute("label") || own.hasAttribute("labelsig");
+                        own.removeAttribute("label");
+                        own.removeAttribute("labelsig");
+                    } else if (!label.isEmpty() && verifiedLabel(own, d->state.ec) != label) {
+                        const auto signature = OmemoLabel::signSignalLabel(d->state.ecSecret, label);
+                        if (!OmemoLabel::verifySignalLabel(d->state.ec, label, signature)) {
+                            job->fail(Error::CryptoError, "Cannot sign PQ device name");
+                            return;
+                        }
+                        own.setAttribute("label", label);
+                        own.setAttribute("labelsig", QString::fromLatin1(signature.toBase64()));
+                        changed = true;
+                    }
 #endif
-                            if (!changed) {
-                                job->complete(list);
+                    if (!changed) {
+                        job->complete(list, meta);
+                        return;
+                    }
+                    report(PublicationStage::PublishDevices);
+                    request(manager->publish(owner, devicesNode(), PubSubItem("current", list),
+                                             { { "pubsub#access_model", { "open" } } }),
+                            job, [job, list, meta](PubSubPublishTask *write) {
+                                if (write->success())
+                                    job->complete(list, meta);
+                                else
+                                    job->fail(Error::NetworkError, write->statusString());
+                            });
+                });
+    };
+    const auto write = [this, job, manager, owner, itemId, announce, report]() {
+        const auto payload = bundle();
+        if (payload.isNull() || !manager) {
+            job->fail(Error::CryptoError, "Unable to sign PQ bundle");
+            return;
+        }
+        const auto receipt = d->state.revision(deviceId()) + signaturesDigest(payload);
+        report(PublicationStage::PublishBundle);
+        PubSubOptions opts { { "pubsub#access_model", { "open" } }, { "pubsub#max_items", { "max" } } };
+        request(manager->publish(owner, bundlesNode(), PubSubItem(itemId, payload), opts), job,
+                [job, manager, announce, receipt](PubSubPublishTask *published) {
+                    if (!published->success() || !manager)
+                        job->fail(Error::NetworkError, published->statusString());
+                    else
+                        announce(receipt);
+                });
+    };
+    const auto receipt = options.receipt;
+    if (options.mode == PublicationMode::Force || receipt.size() != 64 || !receipt.startsWith(revision)) {
+        write();
+    } else if (options.mode == PublicationMode::Rename) {
+        announce(receipt);
+    } else {
+        // XEP-0060 section 5.5 allows discovery of item IDs without downloading
+        // the entire bundle. Some PEP services omit items or do not support it.
+        report(PublicationStage::CheckBundle);
+        auto *probe = new JT_DiscoItems(client->rootTask());
+        probe->get(owner, bundlesNode());
+        request(probe, job, [this, job, owner, manager, itemId, announce, write, receipt](JT_DiscoItems *task) {
+            if (!manager) {
+                job->fail(Error::Cancelled);
+                return;
+            }
+            if (task->success()) {
+                for (const auto &item : task->items()) {
+                    if (item.name() == itemId && item.node().isEmpty()) {
+                        announce(receipt);
+                        return;
+                    }
+                }
+            }
+            request(manager->items(owner, bundlesNode(), { itemId }), job,
+                    [this, job, itemId, announce, write, receipt](PubSubItemsTask *read) {
+                        if (!read->success() && read->error().condition != Stanza::Error::ErrorCond::ItemNotFound) {
+                            job->fail(Error::NetworkError, read->statusString());
+                            return;
+                        }
+                        for (const auto &item : read->items()) {
+                            if (item.id() != itemId)
+                                continue;
+                            Bundle remote;
+                            if (remote.parse(item.payload())
+                                && remote.revision(deviceId()) + signaturesDigest(item.payload()) == receipt) {
+                                announce(receipt);
                                 return;
                             }
-                            request(manager->publish(owner, devicesNode(), PubSubItem("current", list),
-                                                     { { "pubsub#access_model", { "open" } } }),
-                                    job, [job, list](PubSubPublishTask *write) {
-                                        if (write->success())
-                                            job->complete(list);
-                                        else
-                                            job->fail(Error::NetworkError, write->statusString());
-                                    });
-                        });
-            });
+                        }
+                        write();
+                    });
+        });
+    }
     return job;
 }
-EncryptionJob *PqOmemoEncryption::refresh(Client *client, const Jid &owner)
+EncryptionJob *PqOmemoEncryption::refresh(Client *client, const Jid &owner) { return refreshList(client, owner, { }); }
+
+EncryptionJob *PqOmemoEncryption::refreshOwnDevices(Client *client, const QDomElement &list)
+{
+    return refreshList(client, d->state.owner, list);
+}
+
+EncryptionJob *PqOmemoEncryption::refreshList(Client *client, const Jid &owner, const QDomElement &snapshot)
 {
     auto job = new EncryptionJob(this);
     if (!client || !deviceId() || client->jid().bare() != d->state.owner || !owner.isValid()) {
@@ -939,67 +1053,70 @@ EncryptionJob *PqOmemoEncryption::refresh(Client *client, const Jid &owner)
     d->refreshing.insert(jid, job);
     d->stale.insert(jid);
     connect(job, &EncryptionJob::finished, this, [this, jid]() { d->refreshing.remove(jid); });
-    auto manager = QPointer<PubSubManager>(client->pubSubManager());
-    request(manager->items(owner.bare(), devicesNode(), {}, 1), job,
-            [this, job, owner, manager](PubSubItemsTask *read) {
-                QDomElement   list;
-                QSet<quint32> ids;
-                if (!manager || !parseList(read, list, ids)) {
-                    job->fail(Error::NetworkError, "Failed to read PQ devices");
-                    return;
-                }
-                if (owner.bare() == d->state.owner)
-                    ids.remove(deviceId());
-                if (ids.isEmpty()) {
-                    if (setBundles(owner, {}))
-                        job->complete(list);
-                    else
-                        job->fail(Error::StorageError, "Snapshot rejected");
-                    return;
-                }
-                QStringList items;
-                for (auto id : ids)
-                    items << QString::number(id);
-                request(manager->items(owner.bare(), bundlesNode(), items), job,
-                        [this, job, ids, list, owner](PubSubItemsTask *task) {
-                            if (!task->success()) {
-                                job->fail(Error::NetworkError, task->statusString());
-                                return;
-                            }
-                            QMap<quint32, QDomElement> bundles;
-                            QVariantMap                prints;
-                            for (const auto &item : task->items()) {
-                                auto n = integer(item.id());
-                                if (!ids.contains(n) || bundles.contains(n) || fingerprint(item.payload()).isEmpty()) {
-                                    job->fail(Error::ProtocolError, "Invalid PQ bundle item");
-                                    return;
-                                }
-                                bundles.insert(n, item.payload());
-                                prints.insert(item.id(), fingerprint(item.payload()));
-                            }
-                            if (bundles.size() != ids.size()) {
-                                job->fail(Error::ProtocolError, "Incomplete PQ bundle set");
-                                return;
-                            }
-                            EncryptionMetadata meta;
+    auto       manager = QPointer<PubSubManager>(client->pubSubManager());
+    const auto load    = [this, job, owner, manager](const QDomElement &list) {
+        QSet<quint32> ids;
+        if (!manager || !parseList(list, ids)) {
+            job->fail(Error::NetworkError, "Failed to read PQ devices");
+            return;
+        }
+        if (owner.bare() == d->state.owner)
+            ids.remove(deviceId());
+        if (ids.isEmpty()) {
+            if (setBundles(owner, { }))
+                job->complete(list);
+            else
+                job->fail(Error::StorageError, "Snapshot rejected");
+            return;
+        }
+        QStringList items;
+        for (auto id : ids)
+            items << QString::number(id);
+        request(manager->items(owner.bare(), bundlesNode(), items), job,
+                [this, job, ids, list, owner](PubSubItemsTask *task) {
+                    if (!task->success()) {
+                        job->fail(Error::NetworkError, task->statusString());
+                        return;
+                    }
+                    QMap<quint32, QDomElement> bundles;
+                    QVariantMap                prints;
+                    for (const auto &item : task->items()) {
+                        auto n = integer(item.id());
+                        if (!ids.contains(n) || bundles.contains(n) || fingerprint(item.payload()).isEmpty()) {
+                            job->fail(Error::ProtocolError, "Invalid PQ bundle item");
+                            return;
+                        }
+                        bundles.insert(n, item.payload());
+                        prints.insert(item.id(), fingerprint(item.payload()));
+                    }
+                    if (bundles.size() != ids.size()) {
+                        job->fail(Error::ProtocolError, "Incomplete PQ bundle set");
+                        return;
+                    }
+                    EncryptionMetadata meta;
 #ifdef IRIS_ENABLE_OMEMO
-                            QVariantMap labels;
-                            for (auto it = bundles.cbegin(); it != bundles.cend(); ++it) {
-                                const auto name = verifiedLabel(listed(list, it.key()), ecKey(child(it.value(), "ik")));
-                                if (!name.isEmpty())
-                                    labels.insert(QString::number(it.key()), name);
-                            }
-                            meta.details.insert("labels", labels);
+                    QVariantMap labels;
+                    for (auto it = bundles.cbegin(); it != bundles.cend(); ++it) {
+                        const auto name = verifiedLabel(listed(list, it.key()), ecKey(child(it.value(), "ik")));
+                        if (!name.isEmpty())
+                            labels.insert(QString::number(it.key()), name);
+                    }
+                    meta.details.insert("labels", labels);
 #endif
-                            meta.methodId = ns;
-                            meta.details.insert("fingerprints", prints);
-                            if (auto error = applyBundles(owner, bundles); error != Error::None) {
-                                job->fail(error, "PQ bundle set not accepted", meta);
-                                return;
-                            }
-                            job->complete(list, meta);
-                        });
-            });
+                    meta.methodId = ns;
+                    meta.details.insert("fingerprints", prints);
+                    if (auto error = applyBundles(owner, bundles); error != Error::None) {
+                        job->fail(error, "PQ bundle set not accepted", meta);
+                        return;
+                    }
+                    job->complete(list, meta);
+                });
+    };
+    if (!snapshot.isNull())
+        load(snapshot);
+    else
+        request(manager->items(owner.bare(), devicesNode(), { }, 1), job,
+                [load](PubSubItemsTask *read) { load(currentList(read)); });
     return job;
 }
 } // namespace XMPP

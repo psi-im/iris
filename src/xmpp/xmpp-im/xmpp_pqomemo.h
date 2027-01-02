@@ -25,6 +25,15 @@ public:
     // Accept a complete device set, keyed by PEP item id, for one account.
     // No partial delivery or implicit approval of a different identity.
     bool              setBundles(const Jid &owner, const QMap<quint32, QDomElement> &bundles);
+    enum class PublicationMode { Check, Rename, Force };
+    enum class PublicationStage { CheckBundle, PublishBundle, ReadDevices, PublishDevices };
+    struct Publication {
+        PublicationMode mode = PublicationMode::Check;
+        QString label; // null preserves the published name
+        QByteArray receipt; // opaque bundleReceipt from the last successful job for this account
+        std::function<void(PublicationStage)> progress;
+    };
+    EncryptionJob *synchronize(Client *client, const Publication &options);
     EncryptionJob    *publish(Client *client);
 #ifdef IRIS_ENABLE_OMEMO
     static bool isValidDeviceLabel(const QString &label);
@@ -32,6 +41,9 @@ public:
     EncryptionJob    *publish(Client *client, const QString &label);
 #endif
     EncryptionJob    *refresh(Client *client, const Jid &owner);
+    // Reuse the validated device list returned by a successful publication.
+    EncryptionJob *refreshOwnDevices(Client *client, const QDomElement &list);
+    static bool sameDeviceList(const QDomElement &a, const QDomElement &b);
     QString           id() const override;
     QString           name() const override;
     Capabilities      capabilities() const override;
@@ -41,7 +53,7 @@ public:
     Availability      availability(const Jid &peer) const override;
 
 private:
-    EncryptionJob *publishDevice(Client *client, const QString &label);
+    EncryptionJob *refreshList(Client *client, const Jid &owner, const QDomElement &list);
     EncryptionJob::Error applyBundles(const Jid &owner, const QMap<quint32, QDomElement> &bundles);
     friend class PqOmemoSession;
     class Private;
