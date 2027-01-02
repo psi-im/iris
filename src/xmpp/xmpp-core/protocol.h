@@ -24,7 +24,9 @@
 #include "xmlprotocol.h"
 #include "xmpp.h"
 
+#include <QDateTime>
 #include <QList>
+#include <QUuid>
 #include <QObject>
 #include <QPair>
 #include <QTimer>
@@ -38,6 +40,8 @@
 #define NS_STREAMS "urn:ietf:params:xml:ns:xmpp-streams"
 #define NS_TLS "urn:ietf:params:xml:ns:xmpp-tls"
 #define NS_SASL "urn:ietf:params:xml:ns:xmpp-sasl"
+#define NS_BIND2 "urn:xmpp:bind:0"
+#define NS_FAST "urn:xmpp:fast:0"
 #define NS_SASL2 "urn:xmpp:sasl:2"
 #define NS_SASL_CB "urn:xmpp:sasl-cb:0"
 #define NS_SESSION "urn:ietf:params:xml:ns:xmpp-session"
@@ -69,6 +73,9 @@ public:
     QStringList sasl_mechs;
     QStringList sasl2_mechs;
     bool        sasl2_inline_sm = false;
+    bool        bind2 = false;
+    bool        bind2_sm = false;
+    QStringList fastMechanisms;
     QStringList sasl_cb_types;
     QStringList compression_mechs;
     QStringList hosts;
@@ -305,6 +312,10 @@ public:
 
     // static QString xmlToString(const QDomElement &e, bool clip=false);
 
+    bool allowBind2 = false;
+    QUuid fastUserAgent;
+    bool prepareFast(QCA::TLS *tls);
+    bool usingFast() const { return !serverProof.isEmpty(); }
     StreamManagement sm;
     bool awaitingSasl2Verification() const { return step == VerifySasl2; }
     void requestSMProbe() { smProbeRequested = true; }
@@ -352,8 +363,22 @@ private:
 
     bool usingSasl2 = false;
     bool inlineResume = false;
+    bool inlineBind = false;
+    bool inlineEnable = false;
+    Jid boundJid;
+    QDomElement docElement() override;
+    struct FastToken {
+        QString jid, mechanism;
+        QUuid agent;
+        QDateTime expiry;
+        QCA::SecureArray secret;
+    };
+    FastToken fastToken, pendingToken;
+    QString fastMechanism;
+    QCA::SecureArray serverProof;
     QDomElement inlineResult;
     QDomElement resumeRequest();
+    bool finishInlineSm();
     bool parseSasl2Success(const QDomElement &success);
 
     bool digest;

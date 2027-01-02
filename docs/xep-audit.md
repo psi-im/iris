@@ -187,7 +187,7 @@ Legacy zlib stream-compression negotiation and codec retained; XEP is obsolete a
 
 ### [XEP-0198](https://xmpp.org/extensions/xep-0198.html) — 1.6.3 — complete
 
-SM v3 supports acknowledgement ranges, failed-resume counters, selective replay, location hints and bounded reconnects. The client can request an early acknowledgement and inline resumption in SASL2. Inline enable with Bind 2 remains outside this profile.
+SM v3 supports acknowledgement ranges, failed-resume counters, selective replay, location hints and bounded reconnects. The client can request an early acknowledgement and inline resumption in SASL2. Bind 2 can enable SM inline on a fresh session.
 
 The inline path checks the echoed session ID and waits for SASL verification before consuming acknowledgements. See `xmpp-core/sm.cpp`, `protocol.cpp`, `stream.cpp`, `tests/jingle/coreprotocolerrors.cpp` and `tests/integration/stanza-prosody/smreconnect.cpp`.
 
@@ -345,6 +345,12 @@ Moderation IQ request/result/error, room-issued stanza-ID validation, action and
 
 **Evidence / follow-up:** xmpp_moderation.cpp ModeratedRetractionTask and types.cpp moderatedRetraction parsing, bare-room check for live actions, tombstone path and Message::replaceId. Revision 0.3.1 preserves correction references in tombstones, already available via independent XEP-0308 parser; 0.3.2 schema fix does not require new client fields. tests/message/moderation.cpp and moderationmetadata.cpp are existing coverage. Server-side tombstone creation not required.
 
+### [XEP-0484](https://xmpp.org/extensions/xep-0484.html) — 0.2.0 — partial
+
+Client FAST with HT-SHA-256 on verified TLS for automatic SM reconnects. Tokens stay in memory. No early data or explicit invalidation.
+
+See `xmpp-core/protocol.cpp`, `stream.cpp` and `tests/jingle/coreprotocolerrors.cpp`.
+
 ### [XEP-0490](https://xmpp.org/extensions/xep-0490.html) — 1.1.0 — complete
 
 PEP displayed-state payload, private node options, issuer and notification-origin validation, retrieval/publication via generic PubSub. Optional server-assisted message composition not exposed as a typed Message helper.
@@ -386,9 +392,15 @@ OMEMO 2 (0.9.1 wire profile with signed device labels) and historical legacy 0.3
 
 **Evidence / follow-up:** XEP-0384 opt-out handling requires blocking outgoing messages until plaintext switch has been confirmed. No typed opt-out or gate found. MUC recipients must comprise all three affiliation lists; the OMEMO caller supplies them, and must perform XEP-0045 queries on joining. The lack of reusable MUC admin/owner queries is recorded under XEP-0045; failure to use available queries or track recipients in an OMEMO consumer belongs to XEP-0384. Do not infer cryptographic certification. Reviewed source: `docs/omemo.md`, `xmpp_omemo.h/.cpp`, `xmpp_omemostorage.h/.cpp`.
 
+### [XEP-0386](https://xmpp.org/extensions/xep-0386.html) — 1.1.0 — partial
+
+Opt-in client Bind 2 with server-assigned resources and inline XEP-0198 enable. No inline Carbons or archive metadata handling.
+
+See `xmpp-core/protocol.cpp`, `stream.cpp` and `tests/jingle/coreprotocolerrors.cpp`.
+
 ### [XEP-0388](https://xmpp.org/extensions/xep-0388.html) — 1.0.4 — partial
 
-The TLS client selects SASL2 for compatible advertised mechanisms and keeps the existing mechanism preference and channel binding policy. It handles challenges, additional success data, failures, ordinary binding without a stream restart and inline XEP-0198 resumption. Mechanisms with their own security layer use the legacy profile. Interactive continuation tasks and server-side SASL2 are outside this implementation.
+The TLS client selects SASL2 for compatible advertised mechanisms and keeps the existing mechanism preference and channel binding policy. It handles challenges, additional success data, failures, ordinary binding or Bind 2 without a stream restart and inline XEP-0198 resumption. Mechanisms with their own security layer use the legacy profile. Interactive continuation tasks and server-side SASL2 are outside this implementation.
 
 See `xmpp-core/protocol.cpp`, `stream.cpp` and `tests/jingle/coreprotocolerrors.cpp`.
 
@@ -727,7 +739,6 @@ The following are noteworthy uncovered protocol families, not an exhaustive list
 | XEP-0319 Last User Interaction in Presence | No typed idle:1 presence helper found. Entity Time is XEP-0202. |
 | XEP-0352 Client State Indication | No csi:0 stream-state negotiation found. |
 | XEP-0373 / XEP-0374 OpenPGP for XMPP | Legacy OpenPGP wire fields and the encryption-method registry do not establish modern OpenPGP support. |
-| XEP-0386 Bind 2 | Fresh sessions still use ordinary resource binding. |
 | XEP-0441 MAM Preferences | No typed preferences task in archive API. |
 
 These are source-search/API findings, not decisions to implement or reject the extensions. Applications can implement additional extensions through generic tasks, stanza subscriptions and PubSub, but that does not automatically establish protocol-specific library support.

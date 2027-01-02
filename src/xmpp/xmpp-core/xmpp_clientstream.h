@@ -21,7 +21,9 @@
 
 #define IRIS_CLIENTSTREAM_UNACKNOWLEDGED_STANZAS 1
 #define IRIS_CLIENTSTREAM_SM_PROBE 1
+#define IRIS_CLIENTSTREAM_BIND2_FAST 1
 
+#include <QUuid>
 #include <iris/iris_export.h>
 
 #include <iris/xmpp-core/xmpp_stream.h>
@@ -126,6 +128,10 @@ public:
 
     // binding
     void setResourceBinding(bool);
+    // Allow a server-assigned resource instead of the requested resource when Bind 2 is offered.
+    void setAllowBind2(bool);
+    // A stable, account-specific UUID enables in-memory FAST tokens for reconnects.
+    void setFastUserAgent(const QUuid &id);
 
     // Language
     void setLang(const QString &);

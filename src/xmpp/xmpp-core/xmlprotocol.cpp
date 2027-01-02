@@ -489,6 +489,8 @@ int XmlProtocol::writeElement(const QDomElement &e, int id, bool external, bool 
 
 QByteArray XmlProtocol::resetStream()
 {
+    // Rebuild the header after STARTTLS before adding the authenticated stream identity.
+    elem = QDomElement();
     // reset the state
     if (incoming)
         state = RecvOpen;

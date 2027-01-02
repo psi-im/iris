@@ -270,6 +270,97 @@ static void testSasl2()
     }
 }
 
+static void testBind2()
+{
+    const auto features = QByteArrayLiteral(
+        "<stream:features><authentication xmlns='urn:xmpp:sasl:2'><mechanism>PLAIN</mechanism><inline>"
+        "<bind xmlns='urn:xmpp:bind:0'><inline><feature var='urn:xmpp:sm:3'/></inline></bind>"
+        "<sm xmlns='urn:xmpp:sm:3'/></inline></authentication></stream:features>");
+    enum Mode { Enabled, Failed, Missing, WrongAccount, FixedResource, Resume };
+    for (const auto mode : { Enabled, Failed, Missing, WrongAccount, FixedResource, Resume }) {
+        CoreProtocol protocol;
+        protocol.allowBind2 = mode != FixedResource;
+        protocol.sm.state().setEnabled(true);
+        if (mode == Resume)
+            protocol.sm.state().resumption_id = QStringLiteral("old");
+        beginClient(protocol, features);
+        check(!protocol.processStep() && protocol.need == BasicProtocol::NSASLFirst, "Missing SASL request");
+        protocol.setSASLFirst(QStringLiteral("PLAIN"), "initial");
+        check(protocol.processStep() && protocol.event == XmlProtocol::ESend, "Missing authentication");
+        const auto wire = protocol.takeOutgoingData();
+        if (mode == FixedResource || mode == Resume) {
+            check(!wire.contains("<bind ") && wire.contains("<resume ") == (mode == Resume), "Unexpected Bind 2");
+            continue;
+        }
+        check(wire.contains("<bind ") && wire.contains("<enable ") && !wire.contains("desktop"), "Missing Bind 2");
+        QByteArray result;
+        if (mode == Enabled || mode == WrongAccount)
+            result = "<enabled xmlns='urn:xmpp:sm:3' resume='true' id='new'/>";
+        if (mode == Failed)
+            result = "<failed xmlns='urn:xmpp:sm:3'/>";
+        const QByteArray user = mode == WrongAccount ? "other" : "alice";
+        protocol.addIncomingData("<success xmlns='urn:xmpp:sasl:2'><authorization-identifier>" + user
+                                 + "@example.test/server</authorization-identifier><bound xmlns='urn:xmpp:bind:0'>"
+                                 + result + "</bound></success><stream:features/>");
+        if (mode == Missing || mode == WrongAccount) {
+            check(protocol.processStep() && protocol.event == XmlProtocol::EError && !protocol.sm.isActive(),
+                  "Invalid binding activated SM");
+            continue;
+        }
+        check(protocol.processStep() && protocol.event == BasicProtocol::ESASLSuccess, "Bind 2 failed");
+        check(!protocol.processStep() && protocol.need == BasicProtocol::NSASLLayer, "Missing layer transition");
+        check(protocol.processStep() && protocol.event == BasicProtocol::EFeatures, "Missing post-bind features");
+        check(protocol.processStep() && protocol.event == BasicProtocol::EReady && protocol.jid().resource() == "server"
+                  && protocol.sm.isActive() == (mode == Enabled) && protocol.takeOutgoingData().isEmpty(),
+              "Bind 2 lost assigned resource or repeated negotiation");
+    }
+}
+
+static void testFast()
+{
+    if (!QCA::isSupported("hmac(sha256)") || !QCA::isSupported("tls"))
+        return;
+    QCA::TLS tls;
+    const auto features = QByteArrayLiteral(
+        "<stream:features><authentication xmlns='urn:xmpp:sasl:2'><mechanism>PLAIN</mechanism><inline>"
+        "<fast xmlns='urn:xmpp:fast:0'><mechanism>HT-SHA-256-NONE</mechanism></fast>"
+        "<sm xmlns='urn:xmpp:sm:3'/></inline></authentication></stream:features>");
+    for (bool rejected : { false, true }) {
+        CoreProtocol protocol;
+        protocol.fastUserAgent = QUuid::createUuid();
+        protocol.sm.state().setEnabled(true);
+        beginClient(protocol, features);
+        check(!protocol.processStep() && protocol.need == BasicProtocol::NSASLFirst && !protocol.prepareFast(&tls),
+              "FAST attempted without a token");
+        protocol.setSASLFirst(QStringLiteral("PLAIN"), "initial");
+        check(protocol.processStep() && protocol.takeOutgoingData().contains("request-token"), "Missing token request");
+        protocol.addIncomingData("<success xmlns='urn:xmpp:sasl:2'><authorization-identifier>alice@example.test"
+                                 "</authorization-identifier><token xmlns='urn:xmpp:fast:0' token='test-only' "
+                                 "expiry='2099-01-01T00:00:00Z'/></success>");
+        check(protocol.processStep() && protocol.event == BasicProtocol::ESASLSuccess, "Missing SASL success");
+        check(!protocol.processStep() && protocol.need == BasicProtocol::NSASLLayer, "Missing SASL layer");
+        protocol.reset();
+        protocol.sm.state().setEnabled(true);
+        protocol.sm.state().resumption_id = QStringLiteral("old");
+        beginClient(protocol, features);
+        check(!protocol.processStep() && protocol.need == BasicProtocol::NSASLFirst && protocol.prepareFast(&tls),
+              "FAST token not selected on reconnect");
+        check(protocol.processStep() && protocol.takeOutgoingData().contains("HT-SHA-256-NONE"), "Missing FAST");
+        if (rejected) {
+            protocol.addIncomingData("<failure xmlns='urn:xmpp:sasl:2'/>");
+            check(!protocol.processStep() && protocol.need == BasicProtocol::NSASLFirst && !protocol.prepareFast(&tls),
+                  "Rejected token reused");
+        } else {
+            protocol.addIncomingData("<success xmlns='urn:xmpp:sasl:2'><additional-data>YmFk</additional-data>"
+                                     "<authorization-identifier>alice@example.test/desktop</authorization-identifier>"
+                                     "<resumed xmlns='urn:xmpp:sm:3' previd='old' h='0'/></success>");
+            check(protocol.processStep() && protocol.event == XmlProtocol::EError
+                      && protocol.errorCode == BasicProtocol::ErrAuth && !protocol.sm.isActive(),
+                  "Invalid FAST proof resumed a session");
+        }
+    }
+}
+
 static void testSMAcknowledgements()
 {
     StreamManagement sm;
@@ -397,6 +488,9 @@ static void testSMNegotiation()
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    QCA::Initializer init;
+    testBind2();
+    testFast();
     testSasl();
     testSasl2();
     testBinding();
