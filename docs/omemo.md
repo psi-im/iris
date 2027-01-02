@@ -374,6 +374,15 @@ a message on either classical profile.
    replay pass the trusted server timestamp as a QDateTime under
    `options["archiveTimestamp"]` and set the archive replay flag.
 
+When built with classical OMEMO, `publish(client, label)` sets a public name
+(up to 52 characters). An empty string clears it. The one-argument overload
+preserves the current name. The PQ node uses the XEP-0384 `label` and
+`labelsig` convention with the EC part of the PQ identity. This is an optional
+interoperability convention, not a hybrid signature. Refresh exposes only
+verified names in `details["labels"]`, keyed by decimal device ID. A missing
+or invalid signature hides the label without affecting device discovery.
+Names never authorize a device.
+
 The first integration supports direct messages and other devices on the
 same account. It does not implement MUC, automatic healing/heartbeat sends,
 or an end-user trust UI. Tests cover protocol vectors, in-memory PEP and a live

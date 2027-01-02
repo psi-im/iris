@@ -26,6 +26,11 @@ public:
     // No partial delivery or implicit approval of a different identity.
     bool              setBundles(const Jid &owner, const QMap<quint32, QDomElement> &bundles);
     EncryptionJob    *publish(Client *client);
+#ifdef IRIS_ENABLE_OMEMO
+    static bool isValidDeviceLabel(const QString &label);
+    // An empty label removes the name. The one-argument overload preserves it.
+    EncryptionJob    *publish(Client *client, const QString &label);
+#endif
     EncryptionJob    *refresh(Client *client, const Jid &owner);
     QString           id() const override;
     QString           name() const override;
@@ -36,6 +41,7 @@ public:
     Availability      availability(const Jid &peer) const override;
 
 private:
+    EncryptionJob *publishDevice(Client *client, const QString &label);
     EncryptionJob::Error applyBundles(const Jid &owner, const QMap<quint32, QDomElement> &bundles);
     friend class PqOmemoSession;
     class Private;

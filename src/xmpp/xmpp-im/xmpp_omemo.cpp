@@ -11,6 +11,7 @@
  */
 
 #include "xmpp_omemo.h"
+#include "xmpp_omemolabel_p.h"
 
 #include "xmpp_caps.h"
 #include "xmpp_carbons.h"
@@ -454,7 +455,185 @@ namespace {
         return QStringLiteral("%1 failed in libomemo-c (error %2)").arg(operation).arg(code);
     }
 
+    static int cryptoRandom(uint8_t *out, size_t length, void *)
+    {
+        const auto array = QCA::Random::randomArray(static_cast<int>(length));
+        if (array.size() != static_cast<int>(length))
+            return SG_ERR_UNKNOWN;
+        std::memcpy(out, array.constData(), length);
+        return SG_SUCCESS;
+    }
+
+    static int hmacInit(void **context, const uint8_t *key, size_t keyLength, void *)
+    {
+        try {
+            *context = new QCA::MessageAuthenticationCode(QStringLiteral("hmac(sha256)"),
+                                                          QCA::SymmetricKey(bytes(key, keyLength)));
+            return SG_SUCCESS;
+        } catch (...) {
+            return SG_ERR_NOMEM;
+        }
+    }
+    static int hmacUpdate(void *context, const uint8_t *input, size_t length, void *)
+    {
+        if (!context)
+            return SG_ERR_INVAL;
+        static_cast<QCA::MessageAuthenticationCode *>(context)->update(QCA::MemoryRegion(bytes(input, length)));
+        return SG_SUCCESS;
+    }
+    static int hmacFinal(void *context, signal_buffer **output, void *)
+    {
+        if (!context || !output)
+            return SG_ERR_INVAL;
+        const auto result = static_cast<QCA::MessageAuthenticationCode *>(context)->final().toByteArray();
+        *output           = toSignalBuffer(result);
+        return *output ? SG_SUCCESS : SG_ERR_NOMEM;
+    }
+    static void hmacCleanup(void *context, void *) { delete static_cast<QCA::MessageAuthenticationCode *>(context); }
+
+    static int sha512Init(void **context, void *)
+    {
+        try {
+            *context = new QCA::Hash(QStringLiteral("sha512"));
+            return SG_SUCCESS;
+        } catch (...) {
+            return SG_ERR_NOMEM;
+        }
+    }
+    static int sha512Update(void *context, const uint8_t *input, size_t length, void *)
+    {
+        if (!context)
+            return SG_ERR_INVAL;
+        static_cast<QCA::Hash *>(context)->update(QCA::MemoryRegion(bytes(input, length)));
+        return SG_SUCCESS;
+    }
+    static int sha512Final(void *context, signal_buffer **output, void *)
+    {
+        if (!context || !output)
+            return SG_ERR_INVAL;
+        const auto result = static_cast<QCA::Hash *>(context)->final().toByteArray();
+        *output           = toSignalBuffer(result);
+        return *output ? SG_SUCCESS : SG_ERR_NOMEM;
+    }
+    static void sha512Cleanup(void *context, void *) { delete static_cast<QCA::Hash *>(context); }
+
+    static int aes(bool encrypt, signal_buffer **output, int cipherMode, const uint8_t *key, size_t keyLength,
+                   const uint8_t *iv, size_t ivLength, const uint8_t *input, size_t inputLength)
+    {
+        const auto algorithm = cipherName(keyLength);
+        if (algorithm.isEmpty() || !output)
+            return SG_ERR_INVAL;
+
+        QCA::Cipher::Mode    mode;
+        QCA::Cipher::Padding padding;
+        switch (cipherMode) {
+        case SG_CIPHER_AES_CBC_PKCS5:
+            mode    = QCA::Cipher::CBC;
+            padding = QCA::Cipher::PKCS7;
+            break;
+        case SG_CIPHER_AES_CTR_NOPADDING:
+            mode    = QCA::Cipher::CTR;
+            padding = QCA::Cipher::NoPadding;
+            break;
+        default:
+            return SG_ERR_INVAL;
+        }
+
+        QCA::Cipher cipher(algorithm, mode, padding, encrypt ? QCA::Encode : QCA::Decode,
+                           QCA::SymmetricKey(bytes(key, keyLength)), QCA::InitializationVector(bytes(iv, ivLength)));
+        const auto  result = cipher.process(QCA::MemoryRegion(bytes(input, inputLength)));
+        if (!cipher.ok())
+            return SG_ERR_UNKNOWN;
+        const auto array = result.toByteArray();
+        *output          = toSignalBuffer(array);
+        return *output ? SG_SUCCESS : SG_ERR_NOMEM;
+    }
+    static int aesEncrypt(signal_buffer **output, int cipher, const uint8_t *key, size_t keyLength, const uint8_t *iv,
+                          size_t ivLength, const uint8_t *input, size_t inputLength, void *)
+    {
+        return aes(true, output, cipher, key, keyLength, iv, ivLength, input, inputLength);
+    }
+    static int aesDecrypt(signal_buffer **output, int cipher, const uint8_t *key, size_t keyLength, const uint8_t *iv,
+                          size_t ivLength, const uint8_t *input, size_t inputLength, void *)
+    {
+        return aes(false, output, cipher, key, keyLength, iv, ivLength, input, inputLength);
+    }
+
+    signal_crypto_provider signalProvider(void *userData)
+    {
+        signal_crypto_provider cryptoProvider { &cryptoRandom,  &hmacInit,   &hmacUpdate,   &hmacFinal,
+                                                &hmacCleanup,   &sha512Init, &sha512Update, &sha512Final,
+                                                &sha512Cleanup, &aesEncrypt, &aesDecrypt,   userData };
+        return cryptoProvider;
+    }
+
+    bool verifyLabel(signal_context *signalContext, const QByteArray &wireIdentity, const QString &label,
+                     const QByteArray &signature)
+    {
+        if (label.isEmpty() || signature.size() != CURVE_SIGNATURE_LEN)
+            return false;
+        ec_public_key *identity = nullptr;
+        if (curve_decode_point(&identity, reinterpret_cast<const uint8_t *>(wireIdentity.constData()),
+                               static_cast<size_t>(wireIdentity.size()), signalContext)
+            != SG_SUCCESS) {
+            return false;
+        }
+        const auto message = label.toUtf8();
+        const int  result  = curve_verify_signature(
+            identity, reinterpret_cast<const uint8_t *>(message.constData()), static_cast<size_t>(message.size()),
+            reinterpret_cast<const uint8_t *>(signature.constData()), static_cast<size_t>(signature.size()));
+        SIGNAL_UNREF(identity);
+        return result == 1;
+    }
+
+    QByteArray signLabel(signal_context *signalContext, ec_private_key *privateKey, const QString &name)
+    {
+        signal_buffer *signature = nullptr;
+        const auto     label     = name.toUtf8();
+        const int      result    = curve_calculate_signature(signalContext, &signature, privateKey,
+                                                             reinterpret_cast<const uint8_t *>(label.constData()),
+                                                             static_cast<size_t>(label.size()));
+        if (result != SG_SUCCESS)
+            return { };
+        const auto output = fromSignalBuffer(signature);
+        signal_buffer_free(signature);
+        return output;
+    }
+
+    auto labelContext()
+    {
+        signal_context *raw      = nullptr;
+        auto            provider = signalProvider(nullptr);
+        if (signal_context_create(&raw, nullptr) == SG_SUCCESS
+            && signal_context_set_crypto_provider(raw, &provider) != SG_SUCCESS) {
+            signal_context_destroy(raw);
+            raw = nullptr;
+        }
+        return std::unique_ptr<signal_context, decltype(&signal_context_destroy)>(raw, signal_context_destroy);
+    }
 } // namespace
+
+QByteArray OmemoLabel::signSignalLabel(const QByteArray &pair, const QString &label)
+{
+    auto                       ctx  = labelContext();
+    ratchet_identity_key_pair *keys = nullptr;
+    if (!ctx || label.isEmpty()
+        || ratchet_identity_key_pair_deserialize(&keys, reinterpret_cast<const uint8_t *>(pair.constData()),
+                                                 size_t(pair.size()), ctx.get())
+            != SG_SUCCESS)
+        return { };
+    const auto signature = signLabel(ctx.get(), ratchet_identity_key_pair_get_private(keys), label);
+    SIGNAL_UNREF(keys);
+    return signature;
+}
+
+bool OmemoLabel::verifySignalLabel(const QByteArray &identity, const QString &label, const QByteArray &signature)
+{
+    if (identity.size() != 33 || identity.at(0) != 5 || signature.size() != CURVE_SIGNATURE_LEN)
+        return false;
+    auto ctx = labelContext();
+    return ctx && verifyLabel(ctx.get(), identity, label, signature);
+}
 
 class OmemoEncryption::Private {
 public:
@@ -812,110 +991,6 @@ public:
         });
     }
 
-    static int cryptoRandom(uint8_t *out, size_t length, void *)
-    {
-        const auto array = QCA::Random::randomArray(static_cast<int>(length));
-        if (array.size() != static_cast<int>(length))
-            return SG_ERR_UNKNOWN;
-        std::memcpy(out, array.constData(), length);
-        return SG_SUCCESS;
-    }
-
-    static int hmacInit(void **context, const uint8_t *key, size_t keyLength, void *)
-    {
-        try {
-            *context = new QCA::MessageAuthenticationCode(QStringLiteral("hmac(sha256)"),
-                                                          QCA::SymmetricKey(bytes(key, keyLength)));
-            return SG_SUCCESS;
-        } catch (...) {
-            return SG_ERR_NOMEM;
-        }
-    }
-    static int hmacUpdate(void *context, const uint8_t *input, size_t length, void *)
-    {
-        if (!context)
-            return SG_ERR_INVAL;
-        static_cast<QCA::MessageAuthenticationCode *>(context)->update(QCA::MemoryRegion(bytes(input, length)));
-        return SG_SUCCESS;
-    }
-    static int hmacFinal(void *context, signal_buffer **output, void *)
-    {
-        if (!context || !output)
-            return SG_ERR_INVAL;
-        const auto result = static_cast<QCA::MessageAuthenticationCode *>(context)->final().toByteArray();
-        *output           = toSignalBuffer(result);
-        return *output ? SG_SUCCESS : SG_ERR_NOMEM;
-    }
-    static void hmacCleanup(void *context, void *) { delete static_cast<QCA::MessageAuthenticationCode *>(context); }
-
-    static int sha512Init(void **context, void *)
-    {
-        try {
-            *context = new QCA::Hash(QStringLiteral("sha512"));
-            return SG_SUCCESS;
-        } catch (...) {
-            return SG_ERR_NOMEM;
-        }
-    }
-    static int sha512Update(void *context, const uint8_t *input, size_t length, void *)
-    {
-        if (!context)
-            return SG_ERR_INVAL;
-        static_cast<QCA::Hash *>(context)->update(QCA::MemoryRegion(bytes(input, length)));
-        return SG_SUCCESS;
-    }
-    static int sha512Final(void *context, signal_buffer **output, void *)
-    {
-        if (!context || !output)
-            return SG_ERR_INVAL;
-        const auto result = static_cast<QCA::Hash *>(context)->final().toByteArray();
-        *output           = toSignalBuffer(result);
-        return *output ? SG_SUCCESS : SG_ERR_NOMEM;
-    }
-    static void sha512Cleanup(void *context, void *) { delete static_cast<QCA::Hash *>(context); }
-
-    static int aes(bool encrypt, signal_buffer **output, int cipherMode, const uint8_t *key, size_t keyLength,
-                   const uint8_t *iv, size_t ivLength, const uint8_t *input, size_t inputLength)
-    {
-        const auto algorithm = cipherName(keyLength);
-        if (algorithm.isEmpty() || !output)
-            return SG_ERR_INVAL;
-
-        QCA::Cipher::Mode    mode;
-        QCA::Cipher::Padding padding;
-        switch (cipherMode) {
-        case SG_CIPHER_AES_CBC_PKCS5:
-            mode    = QCA::Cipher::CBC;
-            padding = QCA::Cipher::PKCS7;
-            break;
-        case SG_CIPHER_AES_CTR_NOPADDING:
-            mode    = QCA::Cipher::CTR;
-            padding = QCA::Cipher::NoPadding;
-            break;
-        default:
-            return SG_ERR_INVAL;
-        }
-
-        QCA::Cipher cipher(algorithm, mode, padding, encrypt ? QCA::Encode : QCA::Decode,
-                           QCA::SymmetricKey(bytes(key, keyLength)), QCA::InitializationVector(bytes(iv, ivLength)));
-        const auto  result = cipher.process(QCA::MemoryRegion(bytes(input, inputLength)));
-        if (!cipher.ok())
-            return SG_ERR_UNKNOWN;
-        const auto array = result.toByteArray();
-        *output          = toSignalBuffer(array);
-        return *output ? SG_SUCCESS : SG_ERR_NOMEM;
-    }
-    static int aesEncrypt(signal_buffer **output, int cipher, const uint8_t *key, size_t keyLength, const uint8_t *iv,
-                          size_t ivLength, const uint8_t *input, size_t inputLength, void *)
-    {
-        return aes(true, output, cipher, key, keyLength, iv, ivLength, input, inputLength);
-    }
-    static int aesDecrypt(signal_buffer **output, int cipher, const uint8_t *key, size_t keyLength, const uint8_t *iv,
-                          size_t ivLength, const uint8_t *input, size_t inputLength, void *)
-    {
-        return aes(false, output, cipher, key, keyLength, iv, ivLength, input, inputLength);
-    }
-
     static void lockSignal(void *userData) { self(userData)->signalMutex.lock(); }
     static void unlockSignal(void *userData) { self(userData)->signalMutex.unlock(); }
     static void signalLog(int level, const char *message, size_t length, void *)
@@ -1187,9 +1262,7 @@ public:
 
         if (signal_context_create(&signalContext, this) != SG_SUCCESS)
             return false;
-        signal_crypto_provider cryptoProvider { &cryptoRandom,  &hmacInit,   &hmacUpdate,   &hmacFinal,
-                                                &hmacCleanup,   &sha512Init, &sha512Update, &sha512Final,
-                                                &sha512Cleanup, &aesEncrypt, &aesDecrypt,   this };
+        auto cryptoProvider = signalProvider(this);
         if (signal_context_set_crypto_provider(signalContext, &cryptoProvider) != SG_SUCCESS
             || signal_context_set_locking_functions(signalContext, &lockSignal, &unlockSignal) != SG_SUCCESS
             || signal_context_set_log_function(signalContext, &signalLog) != SG_SUCCESS) {
@@ -1720,46 +1793,25 @@ public:
         return bundle;
     }
 
-    bool verifyDeviceLabel(const QByteArray &wireIdentity, const QString &label, const QByteArray &signature) const
+    bool verifyDeviceLabel(const QByteArray &identity, const QString &label, const QByteArray &signature) const
     {
-        if (label.isEmpty() || signature.size() != CURVE_SIGNATURE_LEN || wireIdentity.size() != 32)
-            return false;
-        ec_public_key *identity = nullptr;
-        if (curve_decode_point_ed(&identity, reinterpret_cast<const uint8_t *>(wireIdentity.constData()),
-                                  static_cast<size_t>(wireIdentity.size()), signalContext)
-            != SG_SUCCESS) {
-            return false;
-        }
-        const auto message = label.toUtf8();
-        const int  result  = curve_verify_signature(
-            identity, reinterpret_cast<const uint8_t *>(message.constData()), static_cast<size_t>(message.size()),
-            reinterpret_cast<const uint8_t *>(signature.constData()), static_cast<size_t>(signature.size()));
-        SIGNAL_UNREF(identity);
-        return result == 1;
+        return identity.size() == 32 && verifyLabel(signalContext, identity, label, signature);
     }
 
     QByteArray signOwnLabel() const
     {
         if (!data.ownDevice || data.ownDevice->label.isEmpty())
-            return {};
+            return { };
         ec_private_key *privateKey = nullptr;
         const auto      stored     = data.ownDevice->privateIdentityKey;
         if (curve_decode_private_point(&privateKey, reinterpret_cast<const uint8_t *>(stored.constData()),
                                        static_cast<size_t>(stored.size()), signalContext)
             != SG_SUCCESS) {
-            return {};
+            return { };
         }
-        signal_buffer *signature = nullptr;
-        const auto     label     = data.ownDevice->label.toUtf8();
-        const int      result    = curve_calculate_signature(signalContext, &signature, privateKey,
-                                                             reinterpret_cast<const uint8_t *>(label.constData()),
-                                                             static_cast<size_t>(label.size()));
+        const auto signature = signLabel(signalContext, privateKey, data.ownDevice->label);
         SIGNAL_UNREF(privateKey);
-        if (result != SG_SUCCESS)
-            return {};
-        const auto output = fromSignalBuffer(signature);
-        signal_buffer_free(signature);
-        return output;
+        return signature;
     }
 
     static bool protocolActive(const OmemoStorage::Device &device, OmemoProtocol protocol)

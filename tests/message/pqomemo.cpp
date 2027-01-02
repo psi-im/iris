@@ -85,7 +85,30 @@ int main(int argc, char **argv)
     auto am = alice.client.encryptionManager(), bm = bob.client.encryptionManager();
     check(am->registerMethod(&a) && bm->registerMethod(&b), "registration");
     check(wait(a.publish(&alice.client), alice, bob)->success(), "Alice PEP publication");
-    check(wait(b.publish(&bob.client), alice, bob)->success(), "Bob PEP publication");
+    check(!b.publish(&bob.client, QString(53, 'a'))->success() && !b.publish(&bob.client, "a\nb")->success(),
+          "invalid device label accepted");
+    const auto name = QString::fromUtf8("Телефон Боба");
+    check(wait(b.publish(&bob.client, name), alice, bob)->success(), "Bob PEP publication");
+    const auto labels = [&] {
+        auto *job = wait(a.refresh(&alice.client, bob.jid), alice, bob);
+        check(job->error() == EncryptionJob::Error::UntrustedIdentity, "labels must not grant trust");
+        return job->metadata().details.value("labels").toMap();
+    };
+    const auto record = [&] { return pep[bob.jid.bare()][b.devicesNode()]["current"].firstChildElement("device"); };
+    const auto id     = QString::number(b.deviceId());
+    check(labels().value(id).toString() == name, "signed PQ label before trust");
+    record().setAttribute("label", "replacement");
+    check(labels().isEmpty(), "modified label accepted");
+    record().removeAttribute("labelsig");
+    check(labels().isEmpty(), "unsigned label accepted");
+    check(wait(b.publish(&bob.client, "Desktop"), alice, bob)->success() && labels().value(id).toString() == "Desktop",
+          "rename existing device");
+    check(wait(b.publish(&bob.client), alice, bob)->success() && labels().value(id).toString() == "Desktop",
+          "republication lost name");
+    check(wait(b.publish(&bob.client, QStringLiteral("")), alice, bob)->success() && labels().isEmpty()
+              && !record().hasAttribute("label") && !record().hasAttribute("labelsig"),
+          "remove PQ label");
+    check(wait(b.publish(&bob.client, name), alice, bob)->success(), "restore signed name");
     check(!pep.value(alice.jid.bare()).contains(OmemoEncryption::devicesNode()), "classical node touched");
     check(!a.setBundles(bob.jid, { { b.deviceId(), b.bundle() } }), "untrusted key");
     auto trust = [](Endpoint &e, const Jid &peer, const PqOmemoEncryption &m) {
@@ -157,7 +180,12 @@ int main(int argc, char **argv)
         return true;
     });
     check(second.setup({}) && wait(second.publish(&bob.client), alice, bob)->success(), "publish second device");
-    check(!wait(a.refresh(&alice.client, bob.jid), alice, bob)->success(), "unapproved device accepted");
+    check(labels().size() == 1 && labels().value(id).toString() == name, "unnamed sibling changed signed label");
+    auto sibling = record().nextSiblingElement("device");
+    check(sibling.attribute("id") == QString::number(second.deviceId()), "missing sibling");
+    sibling.setAttribute("label", name);
+    sibling.setAttribute("labelsig", record().attribute("labelsig"));
+    check(!labels().contains(QString::number(second.deviceId())), "label signed by another device accepted");
     check(!tx->encrypt(message(alice.jid, bob.jid))->success(), "partial delivery");
     trust(alice, bob.jid, second);
     check(wait(a.refresh(&alice.client, bob.jid), alice, bob)->success(), "approve second device");
