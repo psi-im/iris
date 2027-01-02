@@ -920,7 +920,7 @@
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0484.html"/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:version>0.2.0</xmpp:version>
-        <xmpp:note xml:lang="en">Client FAST with HT-SHA-256 on verified TLS for automatic SM reconnects. Tokens stay in memory. No early data or explicit invalidation.</xmpp:note>
+        <xmpp:note xml:lang="en">Client FAST with HT-SHA-256 on verified TLS for SM recovery and fresh logins. Applications can restore an opaque credential from secure storage and track replacement or rejection. No early data or explicit server-side invalidation.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>

@@ -22,6 +22,7 @@
 #define IRIS_CLIENTSTREAM_UNACKNOWLEDGED_STANZAS 1
 #define IRIS_CLIENTSTREAM_SM_PROBE 1
 #define IRIS_CLIENTSTREAM_BIND2_FAST 1
+#define IRIS_CLIENTSTREAM_FAST_TOKEN_STORAGE 1
 
 #include <QUuid>
 #include <iris/iris_export.h>
@@ -133,6 +134,11 @@ public:
     // A stable, account-specific UUID enables in-memory FAST tokens for reconnects.
     void setFastUserAgent(const QUuid &id);
 
+    // Opaque password-equivalent data for a secure credential store only.
+    // Restore before authentication. An empty value on change means delete.
+    bool       restoreFastToken(const QByteArray &data);
+    QByteArray fastToken() const;
+
     // Language
     void setLang(const QString &);
 
@@ -187,6 +193,7 @@ public:
     QList<QDomElement>    unhandledFeatures() const;
 
 signals:
+    void fastTokenChanged();
     void connected();
     void securityLayerActivated(int);
     void needAuthParams(bool user, bool pass, bool realm);

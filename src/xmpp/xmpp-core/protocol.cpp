@@ -28,6 +28,8 @@
 #endif
 
 #include <QByteArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QList>
 #include <QtCrypto>
 #include <optional>
@@ -1134,6 +1136,37 @@ QDomElement CoreProtocol::docElement()
     return root;
 }
 
+QByteArray CoreProtocol::storedFastToken() const
+{
+    if (fastToken.secret.isEmpty() || fastToken.expiry <= QDateTime::currentDateTimeUtc())
+        return {};
+    const QJsonObject record {
+        { "version", 1 },
+        { "jid", fastToken.jid },
+        { "agent", fastToken.agent.toString(QUuid::WithoutBraces) },
+        { "mechanism", fastToken.mechanism },
+        { "expiry", fastToken.expiry.toUTC().toString(Qt::ISODateWithMs) },
+        { "token", QString::fromUtf8(fastToken.secret.toByteArray()) },
+    };
+    return QJsonDocument(record).toJson(QJsonDocument::Compact);
+}
+
+bool CoreProtocol::restoreFastToken(const QByteArray &data)
+{
+    if (data.isEmpty() || data.size() > 16384 || fastUserAgent.isNull())
+        return false;
+    const auto record = QJsonDocument::fromJson(data).object();
+    const auto expiry = QDateTime::fromString(record.value("expiry").toString(), Qt::ISODateWithMs);
+    if (record.value("version").toInt() != 1 || QUuid(record.value("agent").toString()) != fastUserAgent
+        || !expiry.isValid() || expiry <= QDateTime::currentDateTimeUtc() || record.value("jid").toString().isEmpty()
+        || record.value("mechanism").toString().isEmpty() || record.value("token").toString().isEmpty())
+        return false;
+    fastToken = { record.value("jid").toString(), record.value("mechanism").toString(), fastUserAgent, expiry,
+                  QCA::SecureArray(record.value("token").toString().toUtf8()) };
+    restoredFastToken = true;
+    return true;
+}
+
 bool CoreProtocol::prepareFast(QCA::TLS *tls)
 {
     if (!tls_started || !tls || !sm.state().isEnabled() || fastUserAgent.isNull() || jid_.node().isEmpty() || features.fastMechanisms.isEmpty()
@@ -1157,10 +1190,14 @@ bool CoreProtocol::prepareFast(QCA::TLS *tls)
     if (fastMechanism.isEmpty() && features.fastMechanisms.contains(QStringLiteral("HT-SHA-256-NONE")))
         fastMechanism = QStringLiteral("HT-SHA-256-NONE");
 
-    // Only reuse credentials for the original stream's automatic recovery.
-    if (!sm.state().isResumption() || fastToken.agent != fastUserAgent || fastToken.jid != jid_.bare()
+    // Only explicitly restored credentials may start a fresh stream.
+    const bool allowed = restoredFastToken || sm.state().isResumption();
+    restoredFastToken = false;
+    if (!allowed || fastToken.agent != fastUserAgent || fastToken.jid != jid_.bare()
         || fastMechanism.isEmpty() || fastToken.mechanism != fastMechanism || fastToken.secret.isEmpty()
         || fastToken.expiry <= QDateTime::currentDateTimeUtc()) {
+        if (!fastToken.secret.isEmpty())
+            fastTokenChanged = true;
         fastToken = FastToken();
         return false;
     }
@@ -1493,6 +1530,7 @@ bool CoreProtocol::normalStep(const QDomElement &e)
     } else if (step == HandleSASLSuccess) {
         if (!pendingToken.secret.isEmpty()) {
             fastToken = pendingToken;
+            fastTokenChanged = true;
             pendingToken = FastToken();
         }
         need = NSASLLayer;
@@ -1795,6 +1833,7 @@ bool CoreProtocol::normalStep(const QDomElement &e)
             if (usingFast() && e.localName() == "failure") {
                 // XEP-0484: retry once with the original non-FAST mechanisms.
                 fastToken = FastToken();
+                fastTokenChanged = true;
                 serverProof.clear();
                 fastMechanism.clear();
                 step = GetSASLFirst;
