@@ -43,7 +43,7 @@ public:
     EncryptionJob    *refresh(Client *client, const Jid &owner);
     // Reuse the validated device list returned by a successful publication.
     EncryptionJob *refreshOwnDevices(Client *client, const QDomElement &list);
-    static bool sameDeviceList(const QDomElement &a, const QDomElement &b);
+    static bool sameDeviceList(const QDomElement &a, const QDomElement &b, quint32 ignoreLabelOf = 0);
     QString           id() const override;
     QString           name() const override;
     Capabilities      capabilities() const override;

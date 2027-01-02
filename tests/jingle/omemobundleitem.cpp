@@ -797,6 +797,19 @@ void exerciseLists(Endpoint &peer, OmemoProtocol protocol)
               && pepOperations(sent, QStringLiteral("publish"), bundleNode).size() == 1,
           "explicit bundle repair was suppressed");
     restartMethod(device);
+    sent.clear();
+    replyOverride = [&](const QDomElement &iq, const Jid &) {
+        const auto read = iq.firstChildElement("pubsub").firstChildElement("items");
+        return read.attribute("node") == bundleNode ? error(iq, "internal-server-error") : QDomElement();
+    };
+    check(!wait(device.omemo->setUp(), device, peer)->success()
+              && pepOperations(sent, QStringLiteral("publish"), bundleNode).isEmpty(),
+          "a failed read caused an unconditional bundle write");
+    replyOverride = {};
+    check(wait(device.omemo->setUp(), device, peer)->success()
+              && pepOperations(sent, QStringLiteral("publish"), bundleNode).isEmpty(),
+          "retry after a failed read overwrote matching keys");
+    restartMethod(device);
     pep[owner][bundleNode].clear();
     sent.clear();
     rejectPepWrite = [&](const QString &target) { return target == bundleNode; };

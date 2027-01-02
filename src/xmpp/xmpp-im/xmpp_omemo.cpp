@@ -3079,6 +3079,10 @@ public:
                               job->fail(JobError::Cancelled, message);
                               return;
                           }
+                          if (error == JobError::NetworkError) {
+                              job->fail(error, message);
+                              return;
+                          }
                           QString    reason;
                           const auto local = ownBundle(protocol, &reason);
                           if (!local) {

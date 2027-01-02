@@ -130,8 +130,14 @@ static void publicationTraffic(Endpoint &peer)
     check(PqOmemoEncryption::sameDeviceList(first, pep[owner][devices]["current"]), "self echo not recognized");
     options.label = "Laptop";
     check(run(restored, Mode::Rename) && !writes && !reads && !probes && lists == 1 && updates == 1
-              && !PqOmemoEncryption::sameDeviceList(first, pep[owner][devices]["current"]),
+              && !PqOmemoEncryption::sameDeviceList(first, pep[owner][devices]["current"])
+              && PqOmemoEncryption::sameDeviceList(first, pep[owner][devices]["current"], restored.deviceId()),
           "rename traffic");
+    auto changed = first.cloneNode(true).toElement();
+    auto other = changed.ownerDocument().createElementNS(restored.namespaceUri(), "device");
+    other.setAttribute("id", restored.deviceId() == 42 ? 43 : 42);
+    changed.appendChild(other);
+    check(!PqOmemoEncryption::sameDeviceList(first, changed, restored.deviceId()), "missed a new sibling");
     disco = false;
     check(run(restored) && probes == 1 && reads == 1 && !writes, "fallback unnecessarily republished");
     auto keys = pep[owner][bundles][itemId].firstChildElement("kem-prekeys");

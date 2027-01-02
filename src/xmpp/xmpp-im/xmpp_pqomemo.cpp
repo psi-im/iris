@@ -847,12 +847,14 @@ namespace {
         return true;
     }
 }
-bool PqOmemoEncryption::sameDeviceList(const QDomElement &a, const QDomElement &b)
+bool PqOmemoEncryption::sameDeviceList(const QDomElement &a, const QDomElement &b, quint32 ignoreLabelOf)
 {
     QSet<quint32> left, right;
     if (!parseList(a, left) || !parseList(b, right) || left != right)
         return false;
     for (auto id : left) {
+        if (id == ignoreLabelOf)
+            continue;
         const auto x = listed(a, id), y = listed(b, id);
         if (x.attribute("label") != y.attribute("label") || x.attribute("labelsig") != y.attribute("labelsig"))
             return false;
