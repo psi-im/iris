@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "xmpp_pqomemo.h"
+#include "xmpp_omemolabel_p.h"
 #include "../xmpp-core/parser.h"
 #include "xmpp_client.h"
 #include "xmpp_xmlcommon.h"
@@ -776,6 +777,34 @@ namespace {
         });
         task->go(true);
     }
+    QDomElement listed(const QDomElement &list, quint32 id)
+    {
+        for (auto e = list.firstChildElement(); !e.isNull(); e = e.nextSiblingElement())
+            if (e.namespaceURI() == ns && e.localName() == "device" && integer(e.attribute("id")) == id)
+                return e;
+        return {};
+    }
+#ifdef IRIS_ENABLE_OMEMO
+    bool validLabel(const QString &label)
+    {
+        if (label.size() > 104 || label.toUcs4().size() > 52 || label != label.trimmed())
+            return false;
+        for (auto ch : label)
+            if (ch.category() == QChar::Other_Control || ch.direction() == QChar::DirRLO
+                || ch.direction() == QChar::DirLRO || ch == QChar::LineSeparator || ch == QChar::ParagraphSeparator)
+                return false;
+        return true;
+    }
+
+    QString verifiedLabel(const QDomElement &device, const Bytes &identity)
+    {
+        const auto label = device.attribute("label");
+        if (label.isEmpty() || !validLabel(label))
+            return {};
+        const auto signature = decode(device.attribute("labelsig"), 64);
+        return OmemoLabel::verifySignalLabel(identity, label, signature) ? label : QString();
+    }
+#endif
     bool parseList(PubSubItemsTask *task, QDomElement &list, QSet<quint32> &ids)
     {
         if (!task->success() || task->items().size() != 1 || task->items().first().id() != "current")
@@ -794,13 +823,28 @@ namespace {
         return true;
     }
 }
-EncryptionJob *PqOmemoEncryption::publish(Client *client)
+EncryptionJob *PqOmemoEncryption::publish(Client *client) { return publishDevice(client, {}); }
+#ifdef IRIS_ENABLE_OMEMO
+bool PqOmemoEncryption::isValidDeviceLabel(const QString &label) { return validLabel(label); }
+
+EncryptionJob *PqOmemoEncryption::publish(Client *client, const QString &label)
+{
+    return publishDevice(client, label.isEmpty() ? QStringLiteral("") : label);
+}
+#endif
+EncryptionJob *PqOmemoEncryption::publishDevice(Client *client, const QString &label)
 {
     auto job = new EncryptionJob(this);
     if (!client || !deviceId() || client->jid().bare() != d->state.owner || d->busy || d->publishing) {
         job->fail(Error::InvalidInput, "Invalid local device");
         return job;
     }
+#ifdef IRIS_ENABLE_OMEMO
+    if (!validLabel(label)) {
+        job->fail(Error::InvalidInput, "Invalid PQ device name");
+        return job;
+    }
+#endif
     d->publishing = job;
     connect(job, &EncryptionJob::finished, this, [this]() { d->publishing.clear(); });
     if (QDateTime::currentSecsSinceEpoch() - d->state.rotated >= 30 * 86400) {
@@ -820,13 +864,13 @@ EncryptionJob *PqOmemoEncryption::publish(Client *client)
     auto          manager = QPointer<PubSubManager>(client->pubSubManager());
     PubSubOptions opts { { "pubsub#access_model", { "open" } }, { "pubsub#max_items", { "max" } } };
     request(manager->publish(owner, bundlesNode(), PubSubItem(QString::number(deviceId()), payload), opts), job,
-            [this, owner, job, manager](PubSubPublishTask *published) {
+            [this, owner, job, manager, label](PubSubPublishTask *published) {
                 if (!published->success() || !manager) {
                     job->fail(Error::NetworkError, published->statusString());
                     return;
                 }
                 request(manager->items(owner, devicesNode(), {}, 1), job,
-                        [this, owner, job, manager](PubSubItemsTask *read) {
+                        [this, owner, job, manager, label](PubSubItemsTask *read) {
                             QDomElement   list;
                             QSet<quint32> ids;
                             if (!read->success() && read->error().condition == Stanza::Error::ErrorCond::ItemNotFound) {
@@ -837,15 +881,37 @@ EncryptionJob *PqOmemoEncryption::publish(Client *client)
                                 job->fail(Error::NetworkError, "Cannot safely merge PQ device list");
                                 return;
                             }
-                            if (ids.contains(deviceId())) {
-                                job->complete(list);
-                                return;
-                            }
-                            if (!manager || ids.size() >= MaxDevices) {
+                            auto own = listed(list, deviceId());
+                            const bool adding = own.isNull();
+                            if (!manager || (adding && ids.size() >= MaxDevices)) {
                                 job->fail(Error::ProtocolError, "Cannot add PQ device");
                                 return;
                             }
-                            add(list, "device").setAttribute("id", deviceId());
+                            if (adding) {
+                                own = add(list, "device");
+                                own.setAttribute("id", deviceId());
+                            }
+                            bool changed = adding;
+#ifdef IRIS_ENABLE_OMEMO
+                            if (!label.isNull() && label.isEmpty()) {
+                                changed |= own.hasAttribute("label") || own.hasAttribute("labelsig");
+                                own.removeAttribute("label");
+                                own.removeAttribute("labelsig");
+                            } else if (!label.isEmpty() && verifiedLabel(own, d->state.ec) != label) {
+                                const auto signature = OmemoLabel::signSignalLabel(d->state.ecSecret, label);
+                                if (!OmemoLabel::verifySignalLabel(d->state.ec, label, signature)) {
+                                    job->fail(Error::CryptoError, "Cannot sign PQ device name");
+                                    return;
+                                }
+                                own.setAttribute("label", label);
+                                own.setAttribute("labelsig", QString::fromLatin1(signature.toBase64()));
+                                changed = true;
+                            }
+#endif
+                            if (!changed) {
+                                job->complete(list);
+                                return;
+                            }
                             request(manager->publish(owner, devicesNode(), PubSubItem("current", list),
                                                      { { "pubsub#access_model", { "open" } } }),
                                     job, [job, list](PubSubPublishTask *write) {
@@ -916,6 +982,15 @@ EncryptionJob *PqOmemoEncryption::refresh(Client *client, const Jid &owner)
                                 return;
                             }
                             EncryptionMetadata meta;
+#ifdef IRIS_ENABLE_OMEMO
+                            QVariantMap labels;
+                            for (auto it = bundles.cbegin(); it != bundles.cend(); ++it) {
+                                const auto name = verifiedLabel(listed(list, it.key()), ecKey(child(it.value(), "ik")));
+                                if (!name.isEmpty())
+                                    labels.insert(QString::number(it.key()), name);
+                            }
+                            meta.details.insert("labels", labels);
+#endif
                             meta.methodId = ns;
                             meta.details.insert("fingerprints", prints);
                             if (auto error = applyBundles(owner, bundles); error != Error::None) {
