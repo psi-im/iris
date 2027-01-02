@@ -3,6 +3,7 @@
 #include <iris/xmpp_client.h>
 #include <iris/xmpp_clientstream.h>
 #include <iris/xmpp_liveroster.h>
+#include <iris/xmpp_roster.h>
 #include <iris/xmpp_task.h>
 #include <iris/xmpp_tasks.h>
 #include <iris/xmpp_xmlcommon.h>
@@ -102,6 +103,43 @@ struct Server {
     }
 };
 
+void versionedResults()
+{
+    Server s;
+    const auto token = QStringLiteral("opaque/v.42");
+    for (bool incremental : { true, false }) {
+        JT_Roster task(s.client.rootTask());
+        task.getVersioned(token);
+        task.go(false);
+        const auto request = s.rosterRequests().last();
+        check(request.firstChildElement().attribute("ver") == token, "Changed opaque roster version");
+        s.reply(request, incremental ? QString() : QStringLiteral("<query xmlns='jabber:iq:roster' ver='new'/>"));
+        check(task.success() && task.incrementalResult() == incremental && task.roster().isEmpty(),
+              "Empty IQ confused with empty roster");
+        if (!incremental)
+            check(task.version() == "new", "Complete roster lost version");
+    }
+    JT_Roster plain(s.client.rootTask());
+    plain.get();
+    plain.go(false);
+    const auto request = s.rosterRequests().last();
+    check(!request.firstChildElement().hasAttribute("ver"), "Sent version to legacy server");
+    s.reply(request, QString());
+    check(!plain.success(), "Unversioned empty IQ could erase the roster");
+
+    Client restored;
+    Roster items;
+    items.append(RosterItem(Jid(QStringLiteral("bob@example.test"))));
+    const Jid owner(QStringLiteral("alice@example.test"));
+    check(restored.restoreRoster(owner, items, token) && restored.roster().size() == 1
+              && restored.rosterVersion(owner) == token
+              && restored.rosterVersion(Jid(QStringLiteral("other@example.test"))).isEmpty(),
+          "Roster version escaped its owner");
+    items.append(items.first());
+    check(!restored.restoreRoster(owner, items, QStringLiteral("bad")) && restored.rosterVersion(owner) == token,
+          "Invalid snapshot replaced the cache");
+}
+
 void noDelimiterQuery()
 {
     Server s;
@@ -182,6 +220,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QCA::Initializer qca;
+    versionedResults();
     noDelimiterQuery();
     customDelimiter(QStringLiteral("/"), QStringLiteral("/"));
     customDelimiter(QStringLiteral("::"), QStringLiteral("::"));

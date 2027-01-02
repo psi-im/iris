@@ -187,7 +187,7 @@ Legacy zlib stream-compression negotiation and codec retained; XEP is obsolete a
 
 ### [XEP-0198](https://xmpp.org/extensions/xep-0198.html) — 1.6.3 — complete
 
-SM v3 supports acknowledgement ranges, failed-resume counters, selective replay, location hints and bounded reconnects. The client can request an early acknowledgement and inline resumption in SASL2. Bind 2 can enable SM inline on a fresh session.
+SM v3 supports acknowledgement ranges, failed-resume counters, selective replay, location hints and bounded reconnects. The client limits the resumption window to the smaller of the server maximum and 180 seconds when a maximum is supplied. The client can request an early acknowledgement and inline resumption in SASL2. Bind 2 can enable SM inline on a fresh session.
 
 The inline path checks the echoed session ID and waits for SASL verification before consuming acknowledgements. See `xmpp-core/sm.cpp`, `protocol.cpp`, `stream.cpp`, `tests/jingle/coreprotocolerrors.cpp` and `tests/integration/stanza-prosody/smreconnect.cpp`.
 
@@ -388,7 +388,7 @@ EME markers for OMEMO and legacy OpenPGP and incoming encryption metadata, inclu
 
 ### [XEP-0384](https://xmpp.org/extensions/xep-0384.html) — 0.9.1 — partial
 
-OMEMO 2 (0.9.1 wire profile with signed device labels) and historical legacy 0.3.0 (eu.siacs.conversations.axolotl). OMEMO 2 supports SCE, MUC encryption with host-supplied member/admin/owner lists, PEP lifecycle, recovery, archive/carbon integration and trust/storage. Incoming opt-out notification and mandatory confirmation gate are absent; automatic signed prekey rotation is not implemented. No OMEMO 1 profile claimed.
+OMEMO 2 (0.9.1 wire profile with signed device labels) and historical legacy 0.3.0 (eu.siacs.conversations.axolotl). Direct chats support mixed Legacy and OMEMO 2 devices. Rooms use one profile per message. Legacy room encryption covers only the body. OMEMO 2 supports SCE, MUC encryption with host-supplied member/admin/owner lists, PEP lifecycle, recovery, archive/carbon integration and trust/storage. Incoming opt-out notification and mandatory confirmation gate are absent. Automatic signed prekey rotation is not implemented. No OMEMO 1 profile claimed. The optional Monocles PQ-OMEMO method is separate from XEP-0384. See docs/omemo.md.
 
 **Evidence / follow-up:** XEP-0384 opt-out handling requires blocking outgoing messages until plaintext switch has been confirmed. No typed opt-out or gate found. MUC recipients must comprise all three affiliation lists; the OMEMO caller supplies them, and must perform XEP-0045 queries on joining. The lack of reusable MUC admin/owner queries is recorded under XEP-0045; failure to use available queries or track recipients in an OMEMO consumer belongs to XEP-0384. Do not infer cryptographic certification. Reviewed source: `docs/omemo.md`, `xmpp_omemo.h/.cpp`, `xmpp_omemostorage.h/.cpp`.
 
@@ -709,6 +709,38 @@ SIMS:1 media-sharing reference, Jingle file metadata and source URI list; Messag
 - XEP-0453 section 4.2 confirms the RDF vocabulary (SupportedXep, xep/status/version/since/note); legal status tokens include complete, partial, planned, deprecated, removed and wontfix. Do not invent unsupported status.
 - No implementation claim is inferred from namespace recognition or generic XML APIs alone. Generic operations count as implementation only when the necessary reusable workflow is actually possible.
 
+## Additional client capabilities
+
+### [XEP-0083](https://xmpp.org/extensions/xep-0083.html) — 1.0 — partial
+
+Iris can fetch and store the group delimiter using private XML storage. Applications interpret the hierarchy in raw group names.
+
+JT_Roster in xmpp_tasks.cpp handles delimiter requests. Client::rosterRequest in client.cpp can wait for the delimiter with a timeout.
+
+### [XEP-0084](https://xmpp.org/extensions/xep-0084.html) — 1.1.5 — partial
+
+Publishes PNG data and metadata, including references to hosted HTTP(S) images. Consumers select and decode incoming avatars using generic PubSub events.
+
+See PubSubManager::publishAvatar in xmpp_pubsub.cpp. There is no dedicated incoming avatar event handler.
+
+### [XEP-0157](https://xmpp.org/extensions/xep-0157.html) — 1.1.1 — complete
+
+Reads contact address lists from server discovery forms. Applications select and display the addresses.
+
+ServerInfoManager::extraServerInfo in xmpp_serverinfomanager.cpp exposes list-multi fields from the http://jabber.org/network/serverinfo form.
+
+### [XEP-0237](https://xmpp.org/extensions/xep-0237.html) — 1.3 — complete
+
+Roster versioning follows RFC 6121 section 2.6, which supersedes XEP-0237. The client can restore a roster and its version, request changes and apply versioned pushes.
+
+Client::restoreRoster and Client::rosterVersion in client.cpp associate the snapshot with its owner. The roster task in xmpp_tasks.cpp distinguishes an empty IQ result from a full roster with zero items. See tests/message/rostergroups.cpp and the roster-versioning scenario in tests/integration/stanza-prosody/client.cpp.
+
+### [XEP-0368](https://xmpp.org/extensions/xep-0368.html) — 1.1.0 — complete
+
+Client connections discover direct TLS and STARTTLS endpoints using xmpps-client and xmpp-client SRV records.
+
+AdvancedConnector in connector.cpp selects the endpoint. See stream.cpp and tlshandler.cpp for the XMPP domain used for TLS identity checks.
+
 ## Pass 7 — final inventory cross-check
 
 ### [XEP-0025](https://xmpp.org/extensions/xep-0025.html) — 1.2 — deprecated
@@ -731,7 +763,6 @@ The following are noteworthy uncovered protocol families, not an exhaustive list
 | --- | --- |
 | XEP-0012 Last Activity | No `jabber:iq:last` task found. |
 | XEP-0050 Ad-Hoc Commands | Feature recognition exists in `xmpp_features.cpp`; no reusable command execution/session task found. |
-| XEP-0084 User Avatar | No typed avatar PEP metadata/data protocol support found; generic PubSub and XEP-0153 are separate capabilities. |
 | XEP-0106 JID Escaping | No dedicated escape/unescape helper found in the JID implementation. |
 | XEP-0114 Jabber Component Protocol | No component handshake/stream profile found. |
 | XEP-0124 / XEP-0206 BOSH | Historical HTTP Polling (XEP-0025) is not BOSH; no BOSH stream profile claimed. |
@@ -747,7 +778,7 @@ These are source-search/API findings, not decisions to implement or reject the e
 
 Rechecked all previous 103 reference versions against published XSF HTML or the first revision in the corresponding official `xsf/xeps` XML document. No version discrepancies found. XEP-0025 and XEP-0086 were additionally checked against their published documents. All 105 DOAP entries have a unique sorted XEP identifier, a reference revision, a status, and an English implementation note. The audit headings match the DOAP identifier/version/status tuples.
 
-## Audit result and validation
+## Initial audit result and validation
 
 The initial functional inventory review is complete: **105 entries, 56 complete, 37 partial, 12 deprecated**.
 
@@ -786,7 +817,7 @@ Priorities are provisional and should be confirmed with focused regression tests
 | Further protocol roles | XEP-0004 result tables; XEP-0030 items response; XEP-0045 administration/affiliation queries; XEP-0049 generic private storage; XEP-0060 subscriber/owner operations; XEP-0066 presence/IQ OOB; XEP-0070 IQ confirmation; XEP-0077 redirect handling; XEP-0158 challenger validation. |
 | Consumer workflows | XEP-0104 HTTP metadata semantics; XEP-0249 password and invitation metadata; XEP-0384 incoming opt-out and confirmation gate (and separately prekey rotation); XEP-0402 native bookmark selection/configuration. |
 | Jingle / other | XEP-0176/0371 peer ICE restart; XEP-0353 required chat/store and tie-break; XEP-0284 multi-user session; XEP-0393 styling grammar. |
-| Optional enhancements, not partial-status blockers | XEP-0198 echoed previd validation/max tracking; XEP-0199 outgoing ping task; XEP-0203 optional metadata; XEP-0313 optional client filters/metadata; XEP-0343 negotiated/unreliable channels; XEP-0424 reason/tombstone metadata; XEP-0166 security-info extension dispatch; XEP-0167 SDES/live codec changes. |
+| Optional enhancements, not partial-status blockers | XEP-0198 standalone resume ID validation; XEP-0199 outgoing ping task; XEP-0203 optional metadata; XEP-0313 optional client filters/metadata; XEP-0343 negotiated/unreliable channels; XEP-0424 reason/tombstone metadata; XEP-0166 security-info extension dispatch; XEP-0167 SDES/live codec changes. |
 
 Optional improvements, such as XEP-0363 upload purposes, remain separate from required baseline support. Do not add per-reaction namespace checks merely to broaden validation (maintainer decision for XEP-0444). The audit records evidence and limitations; implementation and regression tests belong in separate changes.
 

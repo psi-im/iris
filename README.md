@@ -211,8 +211,10 @@ archive made from an untagged repository can instead supply
 
 ## XMPP protocol support
 
-Iris implements XMPP client streams, TLS and SASL, resource binding, roster,
-presence and message exchange. It also provides service discovery, stream
+Iris implements XMPP client streams, TLS, SASL and SASL2, resource binding
+(including Bind 2), presence and message exchange. Clients can restore a cached
+roster with its version (RFC 6121 section 2.6) and use FAST tokens for automatic
+stream recovery over verified TLS. It also provides service discovery, stream
 management, PubSub/PEP, MUC, message archives, message extensions (including
 real-time text), bookmarks, HTTP upload, file sharing, OMEMO, and Jingle
 session negotiation and transports, including ICE, DTLS-SRTP and WebRTC data

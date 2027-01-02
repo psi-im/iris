@@ -138,6 +138,10 @@ public:
     bool                    capsOptimization = false; // don't send caps every time
 
     LiveRoster                             roster;
+    QString rosterOwner, rosterVersion;
+    bool rosterVersioning = false;
+    bool incrementalRoster = false;
+    QPointer<JT_Roster> pendingRoster;
     ResourceList                           resourceList;
     CapsManager                           *capsman                  = nullptr;
     CarbonsManager                        *carbonsman               = nullptr;
@@ -238,6 +242,7 @@ Client::~Client()
 
 void Client::connectToServer(ClientStream *s, const Jid &j, bool auth)
 {
+    d->rosterVersioning = false;
     d->stream = s;
     // connect(d->stream, SIGNAL(connected()), SLOT(streamConnected()));
     // connect(d->stream, SIGNAL(handshaken()), SLOT(streamHandshaken()));
@@ -259,6 +264,8 @@ void Client::connectToStream(Stream *stream, const Jid &identity)
     if (d->stream)
         close(true);
     d->roster.clear();
+    d->rosterVersion.clear();
+    d->rosterVersioning = false;
     d->stream = stream;
     connect(stream, &Stream::readyRead, this, &Client::streamReadyRead);
     connect(stream, &Stream::error, this, &Client::streamError);
@@ -298,6 +305,9 @@ void Client::start(const QString &host, const QString &user, const QString &pass
     d->user     = user;
     d->pass     = pass;
     d->resource = _resource;
+    d->pendingRoster.clear();
+    if (d->rosterOwner != jid().bare())
+        d->rosterVersion.clear();
 
     Status stat;
     stat.setIsAvailable(false);
@@ -469,6 +479,7 @@ void Client::cancelPendingDecryptionJobs()
 void Client::cleanup()
 {
     d->active = false;
+    d->pendingRoster.clear();
     cancelRosterDelimiterRequest();
     d->presenceAdvertised = false;
     d->announcedCaps = {};
@@ -554,6 +565,8 @@ void Client::parseUnhandledStreamFeatures()
         return;
     QList<QDomElement> nl = stream->unhandledFeatures();
     for (const QDomElement &e : std::as_const(nl)) {
+        if (e.localName() == "ver" && e.namespaceURI() == "urn:xmpp:features:rosterver")
+            d->rosterVersioning = true;
         if (e.localName() == "c" && e.namespaceURI() == NS_CAPS) {
             d->serverCaps = CapsSpec::fromXml(e);
             if (d->capsman->isEnabled()) {
@@ -1181,7 +1194,41 @@ void Client::pmMessage(const Message &m)
         emit messageReceived(m);
 }
 
-void Client::prRoster(const Roster &r) { importRoster(r); }
+bool Client::restoreRoster(const Jid &owner, const Roster &items, const QString &version)
+{
+    if (d->active || !owner.isValid() || version.isEmpty())
+        return false;
+    QSet<QString> seen;
+    LiveRoster snapshot;
+    snapshot.reserve(items.size());
+    for (const auto &item : items) {
+        if (!item.jid().isValid() || seen.contains(item.jid().full()) || item.subscription().type() == Subscription::Remove)
+            return false;
+        seen.insert(item.jid().full());
+        snapshot.append(LiveRosterItem(item));
+    }
+    d->roster = snapshot;
+    d->rosterOwner = owner.bare();
+    d->rosterVersion = version;
+    return true;
+}
+
+QString Client::rosterVersion(const Jid &owner) const
+{
+    return owner.bare() == d->rosterOwner ? d->rosterVersion : QString();
+}
+
+bool Client::incrementalRosterResult() const { return d->incrementalRoster; }
+
+void Client::prRoster(const Roster &r)
+{
+    const auto *push = static_cast<JT_PushRoster *>(sender());
+    // A push can advance a complete cache, but cannot establish a baseline by itself.
+    const auto version = d->rosterVersion.isEmpty() ? QString() : push->version();
+    d->rosterVersion.clear();
+    importRoster(r);
+    d->rosterVersion = version;
+}
 
 void Client::cancelRosterDelimiterRequest()
 {
@@ -1236,7 +1283,14 @@ void Client::requestRoster()
 {
     auto *task = new JT_Roster(rootTask());
     connect(task, &JT_Roster::finished, this, &Client::slotRosterRequestFinished);
-    task->get();
+    d->pendingRoster = task;
+    d->incrementalRoster = false;
+    if (d->rosterVersioning) {
+        // Prosody 13.0.1 can report the same version for a new empty account
+        // and its first contact. Bootstrap again to catch offline additions.
+        task->getVersioned(d->roster.isEmpty() ? QString() : rosterVersion(jid()));
+    } else
+        task->get();
     d->roster.flagAllForDelete(); // mod_groups patch
     task->go(true);
 }
@@ -1244,10 +1298,15 @@ void Client::requestRoster()
 void Client::slotRosterRequestFinished()
 {
     JT_Roster *r = static_cast<JT_Roster *>(sender());
-    // on success, let's take it
-    if (r->success()) {
-        // d->roster.flagAllForDelete(); // mod_groups patch
-
+    if (d->pendingRoster != r)
+        return;
+    d->pendingRoster.clear();
+    d->incrementalRoster = r->success() && r->incrementalResult();
+    if (!r->success() || d->incrementalRoster) {
+        for (auto &item : d->roster)
+            item.setFlagForDelete(false);
+    } else {
+        d->rosterVersion.clear();
         importRoster(r->roster());
 
         for (LiveRoster::Iterator it = d->roster.begin(); it != d->roster.end();) {
@@ -1258,11 +1317,11 @@ void Client::slotRosterRequestFinished()
             } else
                 ++it;
         }
-    } else {
-        // don't report a disconnect.  Client::error() will do that.
-        if (r->statusCode() == Task::ErrDisc)
-            return;
+        d->rosterOwner = jid().bare();
+        d->rosterVersion = r->version();
     }
+    if (!r->success() && r->statusCode() == Task::ErrDisc)
+        return;
 
     // report success / fail
     emit rosterRequestFinished(r->success(), r->statusCode(), r->statusString());

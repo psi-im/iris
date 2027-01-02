@@ -5,7 +5,7 @@
   <Project rdf:about="https://github.com/psi-im/iris">
     <name>Iris</name>
     <shortdesc xml:lang="en">Qt/C++ XMPP protocol library</shortdesc>
-    <description xml:lang="en">Reusable XMPP streams, messaging, encryption, discovery, and Jingle signaling and transports for Qt applications.</description>
+    <description xml:lang="en">Reusable XMPP streams, messaging, encryption, discovery, and Jingle signaling and transports for Qt applications. Optional PQ-OMEMO for direct chats follows the experimental Monocles proposal (urn:monocles:omemo-pq:1).</description>
     <homepage rdf:resource="https://github.com/psi-im/iris"/>
     <download-page rdf:resource="https://github.com/psi-im/iris/releases"/>
     <bug-database rdf:resource="https://github.com/psi-im/iris/issues"/>
@@ -26,6 +26,7 @@
          themselves. Partial means a missing protocol capability or helper.
          Versions identify the reviewed reference revision; partial does not
          assert full conformance. See docs/xep-audit.md for evidence and gaps. -->
+    <implements rdf:resource="https://datatracker.ietf.org/doc/html/rfc6121#section-2.6"/>
     <implements>
       <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0004.html"/>
@@ -212,6 +213,22 @@
     </implements>
     <implements>
       <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0083.html"/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:version>1.0</xmpp:version>
+        <xmpp:note xml:lang="en">Iris can fetch and store the group delimiter using private XML storage. Applications interpret the hierarchy in raw group names.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0084.html"/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:version>1.1.5</xmpp:version>
+        <xmpp:note xml:lang="en">Publishes PNG data and metadata, including references to hosted HTTP(S) images. Consumers select and decode incoming avatars using generic PubSub events.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0085.html"/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>2.1</xmpp:version>
@@ -312,6 +329,14 @@
         <xmpp:status>partial</xmpp:status>
         <xmpp:version>1.1.1</xmpp:version>
         <xmpp:note xml:lang="en">vCard photo retrieval, SHA-1 and presence hash/no-avatar indication. The absent update extension and an empty update extension (hash not ready) cannot be distinguished or emitted as distinct states.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0157.html"/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.1.1</xmpp:version>
+        <xmpp:note xml:lang="en">Reads contact address lists from server discovery forms. Applications select and display the addresses.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -464,6 +489,14 @@
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>0.19.1</xmpp:version>
         <xmpp:note xml:lang="en">File-transfer:5 offer/request, multiple contents, ranged transfers, file metadata, checksum negotiation/verification, receipt and completion/abort lifecycle; registered transports include IBB and S5B. Application supplies QIODevice and storage/consent policy.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0237.html"/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.3</xmpp:version>
+        <xmpp:note xml:lang="en">Roster versioning follows RFC 6121 section 2.6, which supersedes XEP-0237. The client can restore a roster and its version, request changes and apply versioned pushes.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -668,6 +701,14 @@
     </implements>
     <implements>
       <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0368.html"/>
+        <xmpp:status>complete</xmpp:status>
+        <xmpp:version>1.1.0</xmpp:version>
+        <xmpp:note xml:lang="en">Client connections discover direct TLS and STARTTLS endpoints using xmpps-client and xmpp-client SRV records.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0371.html"/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:version>0.3.1</xmpp:version>
@@ -695,7 +736,7 @@
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0384.html"/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:version>0.9.1</xmpp:version>
-        <xmpp:note xml:lang="en">OMEMO 2 (0.9.1 wire profile with signed device labels) and historical legacy 0.3.0 (eu.siacs.conversations.axolotl). OMEMO 2 supports SCE, MUC encryption with host-supplied member/admin/owner lists, PEP lifecycle, recovery, archive/carbon integration and trust/storage. Incoming opt-out notification and mandatory confirmation gate are absent; automatic signed prekey rotation is not implemented. No OMEMO 1 profile claimed.</xmpp:note>
+        <xmpp:note xml:lang="en">OMEMO 2 (0.9.1 wire profile with signed device labels) and historical legacy 0.3.0 (eu.siacs.conversations.axolotl). Direct chats support mixed Legacy and OMEMO 2 devices. Rooms use one profile per message. Legacy room encryption covers only the body. OMEMO 2 supports SCE, MUC encryption with host-supplied member/admin/owner lists, PEP lifecycle, recovery, archive/carbon integration and trust/storage. Incoming opt-out notification and mandatory confirmation gate are absent. Automatic signed prekey rotation is not implemented. No OMEMO 1 profile claimed.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>

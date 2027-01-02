@@ -19,6 +19,8 @@
 #ifndef XMPP_CLIENT_H
 #define XMPP_CLIENT_H
 
+#define IRIS_CLIENT_ROSTER_VERSIONING 1
+
 #include <iris/iris_export.h>
 
 #include <iris/jid/jid.h>
@@ -101,6 +103,10 @@ public:
     Stream             &stream();
     QString             streamBaseNS() const;
     const LiveRoster   &roster() const;
+    // Restore the complete cached snapshot before connecting. Does not emit roster item changes.
+    bool restoreRoster(const Jid &owner, const Roster &items, const QString &version);
+    QString rosterVersion(const Jid &owner) const;
+    bool incrementalRosterResult() const;
     const ResourceList &resourceList() const;
     bool                isSessionRequired() const;
 
