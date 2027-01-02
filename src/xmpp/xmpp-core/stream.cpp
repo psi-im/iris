@@ -456,6 +456,10 @@ const QString ClientStream::getSCRAMStoredSaltedHash()
     return QString();
 }
 
+void ClientStream::setFastUserAgent(const QUuid &id) { d->client.fastUserAgent = id; }
+
+void ClientStream::setAllowBind2(bool b) { d->client.allowBind2 = b; }
+
 void ClientStream::setResourceBinding(bool b) { d->doBinding = b; }
 
 void ClientStream::setLang(const QString &lang) { d->lang = lang; }
@@ -941,6 +945,18 @@ void ClientStream::processNext()
                 if (i.str.trimmed().isEmpty())
                     continue;
                 str = i.str;
+            } else if (i.elem.namespaceURI() == NS_SASL2
+                       && (i.elem.localName() == "success" || i.elem.localName() == "authenticate")) {
+                auto safe = i.elem.cloneNode(true).toElement();
+                for (auto child = safe.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
+                    if (child.namespaceURI() == NS_FAST && child.localName() == "token")
+                        child.removeAttribute("token");
+                    if (child.namespaceURI() == NS_SASL2
+                        && (child.localName() == "initial-response" || child.localName() == "additional-data"))
+                        while (!child.firstChild().isNull())
+                            child.removeChild(child.firstChild());
+                }
+                str = d->client.elementToString(safe);
             } else
                 str = d->client.elementToString(i.elem);
             if (i.isSent)
@@ -1172,6 +1188,12 @@ bool ClientStream::handleNeed()
         qDebug("Need SASL First Step\n");
 #endif
 
+        if (d->using_tls && d->minimumSSF <= 0 && d->sasl_mech.isEmpty()) {
+            auto *handler = qobject_cast<QCATLSHandler *>(d->tlsHandler);
+            if (handler && handler->peerIdentityValid() && d->client.prepareFast(handler->tls()))
+                return true;
+        }
+
         // ensure simplesasl provider is installed
         bool        found     = false;
         const auto &providers = QCA::providers();
@@ -1324,6 +1346,8 @@ bool ClientStream::handleNeed()
         return false;
     }
     case CoreProtocol::NSASLLayer: {
+        if (d->client.usingFast())
+            break; // HT has no SASL security layer.
         // SecureStream will handle the errors from this point
         disconnect(d->sasl, SIGNAL(error()), this, SLOT(sasl_error()));
         d->ss->setLayerSASL(d->sasl, d->client.spare);

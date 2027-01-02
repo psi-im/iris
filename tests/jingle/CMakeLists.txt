@@ -45,6 +45,16 @@ enable_testing()
 add_executable(core_protocol_errors_test coreprotocolerrors.cpp)
 target_link_libraries(core_protocol_errors_test PRIVATE iris Qt${QT_DEFAULT_MAJOR_VERSION}::Core
     Qt${QT_DEFAULT_MAJOR_VERSION}::Xml)
+# A shared Iris hides its private static QCA. Never pass a TLS object
+# from a second QCA runtime across that boundary.
+if(IRIS_BUNDLED_QCA)
+    get_target_property(_core_iris_type iris TYPE)
+    if(_core_iris_type STREQUAL "STATIC_LIBRARY")
+        target_compile_definitions(core_protocol_errors_test PRIVATE TEST_STATIC_QCA)
+    else()
+        target_compile_definitions(core_protocol_errors_test PRIVATE TEST_PRIVATE_QCA)
+    endif()
+endif()
 add_test(NAME core_protocol_errors COMMAND core_protocol_errors_test)
 set_tests_properties(core_protocol_errors PROPERTIES TIMEOUT 10)
 add_executable(jingle_transports5b_test transports5b.cpp)

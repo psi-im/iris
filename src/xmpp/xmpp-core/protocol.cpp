@@ -404,7 +404,7 @@ QDomElement BasicProtocol::docElement()
         e.setAttribute(QString::fromLatin1("to"), to);
     if (isIncoming() && !from.isEmpty())
         e.setAttribute(QString::fromLatin1("from"), from);
-    if (!id.isEmpty())
+    if (isIncoming() && !id.isEmpty())
         e.setAttribute(QString::fromLatin1("id"), id);
     if (!lang.isEmpty())
         e.setAttributeNS(QString::fromLatin1(NS_XML), QString::fromLatin1("xml:lang"), lang);
@@ -619,6 +619,11 @@ void CoreProtocol::init()
 
     usingSasl2 = false;
     inlineResume = false;
+    inlineBind = inlineEnable = false;
+    boundJid = Jid();
+    pendingToken = FastToken();
+    fastMechanism.clear();
+    serverProof.clear();
     inlineResult = {};
     smProbeRequested = false;
     sm.reset();
@@ -1120,9 +1125,72 @@ bool CoreProtocol::dialbackStep(const QDomElement &e)
     return false;
 }
 
+QDomElement CoreProtocol::docElement()
+{
+    auto root = BasicProtocol::docElement();
+    if (!isIncoming() && !server && tls_started && doAuth && sm.state().isEnabled()
+        && !fastUserAgent.isNull() && !jid_.node().isEmpty())
+        root.setAttribute("from", jid_.bare());
+    return root;
+}
+
+bool CoreProtocol::prepareFast(QCA::TLS *tls)
+{
+    if (!tls_started || !tls || !sm.state().isEnabled() || fastUserAgent.isNull() || jid_.node().isEmpty() || features.fastMechanisms.isEmpty()
+        || !QCA::isSupported("hmac(sha256)"))
+        return false;
+
+    QByteArray binding;
+#if QCA_MAJOR_VERSION >= 3
+    for (const auto &type : { std::make_pair("EXPR", "tls-exporter"), std::make_pair("UNIQ", "tls-unique"),
+                              std::make_pair("ENDP", "tls-server-end-point") }) {
+        const auto name = QStringLiteral("HT-SHA-256-") + QLatin1String(type.first);
+        if (!features.fastMechanisms.contains(name) || !tls->channelBindingTypes().contains(QLatin1String(type.second)))
+            continue;
+        binding = tls->channelBinding(QLatin1String(type.second));
+        if (!binding.isEmpty()) {
+            fastMechanism = name;
+            break;
+        }
+    }
+#endif
+    if (fastMechanism.isEmpty() && features.fastMechanisms.contains(QStringLiteral("HT-SHA-256-NONE")))
+        fastMechanism = QStringLiteral("HT-SHA-256-NONE");
+
+    // Only reuse credentials for the original stream's automatic recovery.
+    if (!sm.state().isResumption() || fastToken.agent != fastUserAgent || fastToken.jid != jid_.bare()
+        || fastMechanism.isEmpty() || fastToken.mechanism != fastMechanism || fastToken.secret.isEmpty()
+        || fastToken.expiry <= QDateTime::currentDateTimeUtc()) {
+        fastToken = FastToken();
+        return false;
+    }
+    const auto proof = [&](const QByteArray &role) {
+        QCA::MessageAuthenticationCode mac(QStringLiteral("hmac(sha256)"), QCA::SymmetricKey(fastToken.secret));
+        mac.update(role + binding);
+        return QCA::SecureArray(mac.final().toByteArray());
+    };
+    const auto clientProof = proof("Initiator");
+    serverProof = proof("Responder");
+    if (clientProof.size() != 32 || serverProof.size() != 32) {
+        serverProof.clear();
+        return false;
+    }
+    setSASLFirst(fastMechanism, jid_.node().toUtf8() + char(0) + clientProof.toByteArray());
+    return true;
+}
+
+bool CoreProtocol::finishInlineSm()
+{
+    setReady(true);
+    step = GetSMResponse;
+    const auto result = inlineResult;
+    inlineResult = {};
+    return normalStep(result);
+}
+
 bool CoreProtocol::parseSasl2Success(const QDomElement &success)
 {
-    QDomElement identity, data, result;
+    QDomElement identity, data, result, bound, token;
     for (auto child = success.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
         if (child.namespaceURI() == NS_SASL2) {
             if (child.localName() == QLatin1String("authorization-identifier")) {
@@ -1133,6 +1201,22 @@ bool CoreProtocol::parseSasl2Success(const QDomElement &success)
                 if (!data.isNull() || !child.firstChildElement().isNull())
                     return error(ErrProtocol);
                 data = child;
+            }
+        } else if (child.namespaceURI() == NS_FAST && child.localName() == "token") {
+            if (fastMechanism.isEmpty() || !token.isNull())
+                return error(ErrProtocol);
+            token = child;
+        } else if (child.namespaceURI() == NS_BIND2) {
+            if (!inlineBind || !bound.isNull() || child.localName() != QLatin1String("bound"))
+                return error(ErrProtocol);
+            bound = child;
+            for (auto item = bound.firstChildElement(); !item.isNull(); item = item.nextSiblingElement()) {
+                if (item.namespaceURI() != NS_STREAM_MANAGEMENT)
+                    continue;
+                if (!inlineEnable || !result.isNull()
+                    || (item.localName() != QLatin1String("enabled") && item.localName() != QLatin1String("failed")))
+                    return error(ErrProtocol);
+                result = item;
             }
         } else if (child.namespaceURI() == NS_STREAM_MANAGEMENT) {
             if (!inlineResume || !result.isNull())
@@ -1152,11 +1236,28 @@ bool CoreProtocol::parseSasl2Success(const QDomElement &success)
         || (inlineResume && (result.isNull() || !authorized.compare(jid_, false))))
         return error(ErrProtocol);
 
+    if (inlineBind) {
+        if (bound.isNull() || authorized.resource().isEmpty() || !authorized.compare(jid_, false)
+            || (inlineEnable && result.isNull()))
+            return error(ErrProtocol);
+        boundJid = authorized;
+    }
+
     // Save the result without applying h or replaying anything until QCA has
     // verified the SASL server-final data. Never decode success.text(): that
     // would also concatenate the authorization JID and inline extensions.
     inlineResult = result;
-    if (!data.isNull()) {
+    if (!token.isNull() && authorized.compare(jid_, false)) {
+        const auto expiry = QDateTime::fromString(token.attribute("expiry"), Qt::ISODate);
+        if (expiry > QDateTime::currentDateTimeUtc())
+            pendingToken = { jid_.bare(), fastMechanism, fastUserAgent, expiry,
+                             QCA::SecureArray(token.attribute("token").toUtf8()) };
+    }
+    if (usingFast()) {
+        const auto proof = QByteArray::fromBase64Encoding(data.text().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+        if (!authorized.compare(jid_, false) || !proof || serverProof != QCA::SecureArray(proof.decoded))
+            return error(ErrAuth);
+    } else if (!data.isNull()) {
         const auto decoded = QByteArray::fromBase64Encoding(data.text().toLatin1(),
                                                             QByteArray::AbortOnBase64DecodingErrors);
         if (!decoded || decoded.decoded.isEmpty())
@@ -1206,6 +1307,13 @@ bool CoreProtocol::normalStep(const QDomElement &e)
         // Should we go further ?
         if (!doAuth)
             return loginComplete();
+
+        if (sasl_authed && inlineBind) {
+            jid_ = boundJid;
+            if (!inlineEnable)
+                return loginComplete();
+            return finishInlineSm();
+        }
 
         // Deal with compression
         if (doCompress && !compress_started && features.compress_supported
@@ -1291,9 +1399,12 @@ bool CoreProtocol::normalStep(const QDomElement &e)
             return true;
         }
     } else if (step == GetSASLFirst) {
-        usingSasl2 = features.sasl2_mechs.contains(sasl_mech);
+        usingSasl2 = usingFast() || features.sasl2_mechs.contains(sasl_mech);
         inlineResume = usingSasl2 && features.sasl2_inline_sm && doBinding && sm.state().isEnabled()
             && sm.state().isResumption();
+        // Never replace an unconfirmed session and its outstanding stanza queue with a fresh bind.
+        inlineBind = usingSasl2 && doBinding && allowBind2 && features.bind2 && !sm.state().isResumption();
+        inlineEnable = inlineBind && features.bind2_sm && sm.state().isEnabled();
         QDomElement e = usingSasl2 ? doc.createElementNS(NS_SASL2, "authenticate")
                                    : doc.createElementNS(NS_SASL, "auth");
         e.setAttribute("mechanism", sasl_mech);
@@ -1304,8 +1415,26 @@ bool CoreProtocol::normalStep(const QDomElement &e)
         } else if (!usingSasl2 && !sasl_step.isEmpty()) {
             e.appendChild(doc.createTextNode(QCA::Base64().arrayToString(sasl_step)));
         }
+        if (usingSasl2 && !fastMechanism.isEmpty()) {
+            auto agent = doc.createElementNS(NS_SASL2, "user-agent");
+            agent.setAttribute("id", fastUserAgent.toString(QUuid::WithoutBraces));
+            e.appendChild(agent);
+            auto fast = doc.createElementNS(NS_FAST, usingFast() ? "fast" : "request-token");
+            if (!usingFast())
+                fast.setAttribute("mechanism", fastMechanism);
+            e.appendChild(fast);
+        }
         if (inlineResume)
             e.appendChild(resumeRequest());
+        if (inlineBind) {
+            auto bind = doc.createElementNS(NS_BIND2, "bind");
+            if (inlineEnable) {
+                auto enable = doc.createElementNS(NS_STREAM_MANAGEMENT, "enable");
+                enable.setAttribute("resume", "true");
+                bind.appendChild(enable);
+            }
+            e.appendChild(bind);
+        }
 
         send(e, true);
         event = ESend;
@@ -1362,6 +1491,10 @@ bool CoreProtocol::normalStep(const QDomElement &e)
         step = HandleSASLSuccess;
         return true;
     } else if (step == HandleSASLSuccess) {
+        if (!pendingToken.secret.isEmpty()) {
+            fastToken = pendingToken;
+            pendingToken = FastToken();
+        }
         need = NSASLLayer;
         if (usingSasl2) {
             // Keep the parser and any coalesced post-authentication bytes.
@@ -1374,11 +1507,7 @@ bool CoreProtocol::normalStep(const QDomElement &e)
         return false;
     } else if (step == FinishInlineResume) {
         // XEP-0198 section 9.2: no new features or bind on successful resume.
-        setReady(true);
-        step = GetSMResponse;
-        const auto result = inlineResult;
-        inlineResult = {};
-        return normalStep(result);
+        return finishInlineSm();
     } else if (step == HandleAuthGet) {
         QDomElement e = doc.createElement("iq");
         e.setAttribute("to", to);
@@ -1503,9 +1632,28 @@ bool CoreProtocol::normalStep(const QDomElement &e)
                                 || name == QLatin1String("OAUTHBEARER"))
                                 f.sasl2_mechs.append(name);
                         } else if (child.localName() == QLatin1String("inline")) {
-                            for (auto item = child.firstChildElement(); !item.isNull(); item = item.nextSiblingElement())
+                            for (auto item = child.firstChildElement(); !item.isNull(); item = item.nextSiblingElement()) {
                                 if (item.localName() == QLatin1String("sm") && item.namespaceURI() == NS_STREAM_MANAGEMENT)
                                     f.sasl2_inline_sm = true;
+                                if (item.localName() == QLatin1String("bind") && item.namespaceURI() == NS_BIND2) {
+                                    f.bind2 = true;
+                                    const auto list = item.firstChildElement("inline");
+                                    if (list.namespaceURI() != NS_BIND2)
+                                        continue;
+                                    for (auto feature = list.firstChildElement(); !feature.isNull();
+                                         feature = feature.nextSiblingElement()) {
+                                        if (feature.namespaceURI() == NS_BIND2 && feature.localName() == "feature"
+                                            && feature.attribute("var") == NS_STREAM_MANAGEMENT)
+                                            f.bind2_sm = true;
+                                    }
+                                }
+                                if (item.localName() == QLatin1String("fast") && item.namespaceURI() == NS_FAST) {
+                                    for (auto mech = item.firstChildElement(); !mech.isNull();
+                                         mech = mech.nextSiblingElement())
+                                        if (mech.namespaceURI() == NS_FAST && mech.localName() == "mechanism")
+                                            f.fastMechanisms.append(mech.text());
+                                }
+                            }
                         }
                     }
                 } else if (c.localName() == QLatin1String("mechanisms") && c.namespaceURI() == NS_SASL) {
@@ -1644,7 +1792,18 @@ bool CoreProtocol::normalStep(const QDomElement &e)
         if (usingSasl2 && e.namespaceURI() != ns)
             return error(ErrProtocol);
         if (e.namespaceURI() == ns) {
+            if (usingFast() && e.localName() == "failure") {
+                // XEP-0484: retry once with the original non-FAST mechanisms.
+                fastToken = FastToken();
+                serverProof.clear();
+                fastMechanism.clear();
+                step = GetSASLFirst;
+                need = NSASLFirst;
+                return false;
+            }
             if (e.localName() == "challenge") {
+                if (usingFast())
+                    return error(ErrProtocol);
                 QByteArray a = QCA::Base64().stringToArray(e.text()).toByteArray();
 #ifdef XMPP_TEST
                 TD::msg(QString("SASL IN: [%1]").arg(printArray(a)));

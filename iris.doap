@@ -391,7 +391,7 @@
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0198.html"/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>1.6.3</xmpp:version>
-        <xmpp:note xml:lang="en">SM v3 enable, acknowledgements, probes and bounded recovery with selective replay. Supports inline resumption via SASL2. Fresh sessions use standalone enable after resource binding.</xmpp:note>
+        <xmpp:note xml:lang="en">SM v3 enable, acknowledgements, probes and bounded recovery with selective replay. Supports inline resumption via SASL2. Supports inline enable with Bind 2.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -708,10 +708,18 @@
     </implements>
     <implements>
       <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0386.html"/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:version>1.1.0</xmpp:version>
+        <xmpp:note xml:lang="en">Opt-in client Bind 2 with server-assigned resources and inline XEP-0198 enable. No inline Carbons or archive metadata handling.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0388.html"/>
         <xmpp:status>partial</xmpp:status>
         <xmpp:version>1.0.4</xmpp:version>
-        <xmpp:note xml:lang="en">Client SASL2 over TLS with ordinary resource binding and inline XEP-0198 resumption. Interactive continuation tasks and server-side SASL2 are unsupported.</xmpp:note>
+        <xmpp:note xml:lang="en">Client SASL2 over TLS with ordinary resource binding or Bind 2 and inline XEP-0198 resumption. Interactive continuation tasks and server-side SASL2 are unsupported.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -864,6 +872,14 @@
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>0.2.1</xmpp:version>
         <xmpp:note xml:lang="en">Reply ID/JID codec, stable IDs and fallback range helpers. Application selects the correct target and composes quoted fallback from history.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0484.html"/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:version>0.2.0</xmpp:version>
+        <xmpp:note xml:lang="en">Client FAST with HT-SHA-256 on verified TLS for automatic SM reconnects. Tokens stay in memory. No early data or explicit invalidation.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
