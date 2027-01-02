@@ -391,7 +391,7 @@
         <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0198.html"/>
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>1.6.3</xmpp:version>
-        <xmpp:note xml:lang="en">SM v3 enable/ack/resume, queue, replay and resumption location; acknowledgement ranges, failed-resume h and rejected enable are handled. Optional server max tracking and inline SASL2/BIND2 are absent; checking echoed previd would be defensive validation.</xmpp:note>
+        <xmpp:note xml:lang="en">SM v3 enable, acknowledgements, probes and bounded recovery with selective replay. Supports inline resumption via SASL2. Fresh sessions use standalone enable after resource binding.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>
@@ -704,6 +704,14 @@
         <xmpp:status>complete</xmpp:status>
         <xmpp:version>0.2.1</xmpp:version>
         <xmpp:note xml:lang="en">SIMS:1 media-sharing reference, Jingle file metadata and source URI list; Message integration, fallback indication and generic source retrieval helpers. Application selects source, downloads, verifies and renders media.</xmpp:note>
+      </xmpp:SupportedXep>
+    </implements>
+    <implements>
+      <xmpp:SupportedXep>
+        <xmpp:xep rdf:resource="https://xmpp.org/extensions/xep-0388.html"/>
+        <xmpp:status>partial</xmpp:status>
+        <xmpp:version>1.0.4</xmpp:version>
+        <xmpp:note xml:lang="en">Client SASL2 over TLS with ordinary resource binding and inline XEP-0198 resumption. Interactive continuation tasks and server-side SASL2 are unsupported.</xmpp:note>
       </xmpp:SupportedXep>
     </implements>
     <implements>

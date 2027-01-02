@@ -226,8 +226,9 @@ QByteArray BasicProtocol::saslStep() const { return sasl_step; }
 
 void BasicProtocol::setSASLMechList(const QStringList &list) { sasl_mechlist = list; }
 
-void BasicProtocol::setSASLFirst(const QString &mech, const QByteArray &step)
+void BasicProtocol::setSASLFirst(const QString &mech, const QByteArray &step, bool hasInitial)
 {
+    saslHasInitial = hasInitial || !step.isEmpty();
     sasl_mech = mech;
     sasl_step = step;
 }
@@ -616,6 +617,9 @@ void CoreProtocol::init()
     sasl_started     = false;
     compress_started = false;
 
+    usingSasl2 = false;
+    inlineResume = false;
+    inlineResult = {};
     smProbeRequested = false;
     sm.reset();
 }
@@ -745,6 +749,14 @@ void CoreProtocol::setFrom(const QString &s) { from = s; }
 
 void CoreProtocol::setDialbackKey(const QString &s) { dialback_key = s; }
 
+QDomElement CoreProtocol::resumeRequest()
+{
+    auto request = doc.createElementNS(NS_STREAM_MANAGEMENT, "resume");
+    request.setAttribute("previd", sm.state().resumption_id);
+    request.setAttribute("h", sm.state().received_count);
+    return request;
+}
+
 bool CoreProtocol::loginComplete()
 {
     setReady(true);
@@ -752,10 +764,7 @@ bool CoreProtocol::loginComplete()
     // deal with stream management
     if (features.sm_supported && sm.state().isEnabled() && !sm.isActive()) {
         if (sm.state().isResumption()) {
-            QDomElement e = doc.createElementNS(NS_STREAM_MANAGEMENT, "resume");
-            e.setAttribute("previd", sm.state().resumption_id);
-            e.setAttribute("h", sm.state().received_count);
-            send(e);
+            send(resumeRequest());
         } else {
             QDomElement e = doc.createElementNS(NS_STREAM_MANAGEMENT, "enable");
             e.setAttribute("resume", "true");
@@ -1111,6 +1120,60 @@ bool CoreProtocol::dialbackStep(const QDomElement &e)
     return false;
 }
 
+bool CoreProtocol::parseSasl2Success(const QDomElement &success)
+{
+    QDomElement identity, data, result;
+    for (auto child = success.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
+        if (child.namespaceURI() == NS_SASL2) {
+            if (child.localName() == QLatin1String("authorization-identifier")) {
+                if (!identity.isNull() || !child.firstChildElement().isNull())
+                    return error(ErrProtocol);
+                identity = child;
+            } else if (child.localName() == QLatin1String("additional-data")) {
+                if (!data.isNull() || !child.firstChildElement().isNull())
+                    return error(ErrProtocol);
+                data = child;
+            }
+        } else if (child.namespaceURI() == NS_STREAM_MANAGEMENT) {
+            if (!inlineResume || !result.isNull())
+                return error(ErrProtocol);
+            if (child.localName() == QLatin1String("resumed")) {
+                if (child.attribute(QStringLiteral("previd")) != sm.state().resumption_id)
+                    return error(ErrProtocol);
+            } else if (child.localName() != QLatin1String("failed")) {
+                return error(ErrProtocol);
+            }
+            result = child;
+        }
+    }
+
+    const Jid authorized(identity.text());
+    if (identity.isNull() || !authorized.isValid()
+        || (inlineResume && (result.isNull() || !authorized.compare(jid_, false))))
+        return error(ErrProtocol);
+
+    // Save the result without applying h or replaying anything until QCA has
+    // verified the SASL server-final data. Never decode success.text(): that
+    // would also concatenate the authorization JID and inline extensions.
+    inlineResult = result;
+    if (!data.isNull()) {
+        const auto decoded = QByteArray::fromBase64Encoding(data.text().toLatin1(),
+                                                            QByteArray::AbortOnBase64DecodingErrors);
+        if (!decoded || decoded.decoded.isEmpty())
+            return error(ErrProtocol);
+        sasl_step = decoded.decoded;
+        need = NSASLNext;
+        step = VerifySasl2;
+        return false;
+    }
+    if (sasl_mech.startsWith(QLatin1String("SCRAM-")))
+        return error(ErrAuth);
+    sasl_authed = true;
+    event = ESASLSuccess;
+    step = HandleSASLSuccess;
+    return true;
+}
+
 bool CoreProtocol::normalStep(const QDomElement &e)
 {
     if (step == Start) {
@@ -1174,6 +1237,8 @@ bool CoreProtocol::normalStep(const QDomElement &e)
 #ifdef XMPP_TEST
             TD::msg("starting SASL authentication...");
 #endif
+            if (features.sasl_mechs.isEmpty())
+                return error(ErrPlain);
             need = NSASLFirst;
             step = GetSASLFirst;
             return false;
@@ -1226,14 +1291,21 @@ bool CoreProtocol::normalStep(const QDomElement &e)
             return true;
         }
     } else if (step == GetSASLFirst) {
-        QDomElement e = doc.createElementNS(NS_SASL, "auth");
+        usingSasl2 = features.sasl2_mechs.contains(sasl_mech);
+        inlineResume = usingSasl2 && features.sasl2_inline_sm && doBinding && sm.state().isEnabled()
+            && sm.state().isResumption();
+        QDomElement e = usingSasl2 ? doc.createElementNS(NS_SASL2, "authenticate")
+                                   : doc.createElementNS(NS_SASL, "auth");
         e.setAttribute("mechanism", sasl_mech);
-        if (!sasl_step.isEmpty()) {
-#ifdef XMPP_TEST
-            TD::msg(QString("SASL OUT: [%1]").arg(printArray(sasl_step)));
-#endif
+        if (usingSasl2 && saslHasInitial) {
+            auto initial = doc.createElementNS(NS_SASL2, "initial-response");
+            initial.appendChild(doc.createTextNode(QCA::Base64().arrayToString(sasl_step)));
+            e.appendChild(initial);
+        } else if (!usingSasl2 && !sasl_step.isEmpty()) {
             e.appendChild(doc.createTextNode(QCA::Base64().arrayToString(sasl_step)));
         }
+        if (inlineResume)
+            e.appendChild(resumeRequest());
 
         send(e, true);
         event = ESend;
@@ -1272,7 +1344,7 @@ bool CoreProtocol::normalStep(const QDomElement &e)
 #ifdef XMPP_TEST
             TD::msg(QString("SASL OUT: [%1]").arg(printArray(sasl_step)));
 #endif
-            QDomElement e = doc.createElementNS(NS_SASL, "response");
+            QDomElement e = doc.createElementNS(usingSasl2 ? NS_SASL2 : NS_SASL, "response");
             if (!stepData.isEmpty())
                 e.appendChild(doc.createTextNode(QCA::Base64().arrayToString(stepData)));
 
@@ -1281,11 +1353,32 @@ bool CoreProtocol::normalStep(const QDomElement &e)
             step  = GetSASLChallenge;
             return true;
         }
+    } else if (step == VerifySasl2) {
+        if (!sasl_authed) {
+            need = NNotify;
+            return false;
+        }
+        event = ESASLSuccess;
+        step = HandleSASLSuccess;
+        return true;
     } else if (step == HandleSASLSuccess) {
-        need  = NSASLLayer;
-        spare = resetStream();
-        step  = Start;
+        need = NSASLLayer;
+        if (usingSasl2) {
+            // Keep the parser and any coalesced post-authentication bytes.
+            spare.clear();
+            step = inlineResume ? FinishInlineResume : GetFeatures;
+        } else {
+            spare = resetStream();
+            step = Start;
+        }
         return false;
+    } else if (step == FinishInlineResume) {
+        // XEP-0198 section 9.2: no new features or bind on successful resume.
+        setReady(true);
+        step = GetSMResponse;
+        const auto result = inlineResult;
+        inlineResult = {};
+        return normalStep(result);
     } else if (step == HandleAuthGet) {
         QDomElement e = doc.createElement("iq");
         e.setAttribute("to", to);
@@ -1393,6 +1486,28 @@ bool CoreProtocol::normalStep(const QDomElement &e)
                     f.tls_supported = true;
                     f.tls_required  = c.elementsByTagNameNS(NS_TLS, QLatin1String("required")).count() > 0;
 
+                } else if (!sasl_authed && !server && c.localName() == QLatin1String("authentication")
+                           && c.namespaceURI() == NS_SASL2) {
+                    // Never fall through to pre-SASL IQ auth on a SASL2-only offer.
+                    f.sasl_supported = true;
+                    if (!tls_started)
+                        continue;
+                    for (auto child = c.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
+                        if (child.namespaceURI() != NS_SASL2)
+                            continue;
+                        if (child.localName() == QLatin1String("mechanism")) {
+                            // Only mechanisms without a separate SASL security layer.
+                            const auto name = child.text();
+                            if (name.startsWith(QLatin1String("SCRAM-")) || name == QLatin1String("PLAIN")
+                                || name == QLatin1String("EXTERNAL") || name == QLatin1String("ANONYMOUS")
+                                || name == QLatin1String("OAUTHBEARER"))
+                                f.sasl2_mechs.append(name);
+                        } else if (child.localName() == QLatin1String("inline")) {
+                            for (auto item = child.firstChildElement(); !item.isNull(); item = item.nextSiblingElement())
+                                if (item.localName() == QLatin1String("sm") && item.namespaceURI() == NS_STREAM_MANAGEMENT)
+                                    f.sasl2_inline_sm = true;
+                        }
+                    }
                 } else if (c.localName() == QLatin1String("mechanisms") && c.namespaceURI() == NS_SASL) {
                     f.sasl_supported = true;
                     QDomNodeList l   = c.elementsByTagNameNS(NS_SASL, QLatin1String("mechanism"));
@@ -1462,6 +1577,11 @@ bool CoreProtocol::normalStep(const QDomElement &e)
 #endif
             }
 
+            // Preserve the existing mechanism ranking across both advertisements.
+            if (!f.sasl2_mechs.isEmpty()) {
+                f.sasl_mechs += f.sasl2_mechs;
+                f.sasl_mechs.removeDuplicates();
+            }
             event             = EFeatures;
             features          = f;
             unhandledFeatures = unhandled;
@@ -1520,8 +1640,11 @@ bool CoreProtocol::normalStep(const QDomElement &e)
         }
     } else if (step == GetSASLChallenge) {
         // waiting for sasl challenge/success/fail
-        if (e.namespaceURI() == NS_SASL) {
-            if (e.tagName() == "challenge") {
+        const auto ns = usingSasl2 ? NS_SASL2 : NS_SASL;
+        if (usingSasl2 && e.namespaceURI() != ns)
+            return error(ErrProtocol);
+        if (e.namespaceURI() == ns) {
+            if (e.localName() == "challenge") {
                 QByteArray a = QCA::Base64().stringToArray(e.text()).toByteArray();
 #ifdef XMPP_TEST
                 TD::msg(QString("SASL IN: [%1]").arg(printArray(a)));
@@ -1530,7 +1653,9 @@ bool CoreProtocol::normalStep(const QDomElement &e)
                 need      = NSASLNext;
                 step      = GetSASLNext;
                 return false;
-            } else if (e.tagName() == "success") {
+            } else if (e.localName() == "success") {
+                if (usingSasl2)
+                    return parseSasl2Success(e);
                 QString str = e.text();
                 // "additional data with success" ?
                 if (!str.isEmpty()) {
@@ -1546,7 +1671,12 @@ bool CoreProtocol::normalStep(const QDomElement &e)
                 event       = ESASLSuccess;
                 step        = HandleSASLSuccess;
                 return true;
-            } else if (e.tagName() == "failure") {
+            } else if (usingSasl2 && e.localName() == QLatin1String("continue")) {
+                // Interactive tasks need explicit application support. Never
+                // treat a partial authentication as permission to resume.
+                errCond = SASLCond::Aborted;
+                return error(ErrAuth);
+            } else if (e.localName() == "failure") {
                 // RFC 6120 §6.5: an unrecognized SASL failure condition
                 // must be treated as not-authorized. Also tolerate malformed
                 // failure elements lacking a usable condition.
@@ -1567,7 +1697,7 @@ bool CoreProtocol::normalStep(const QDomElement &e)
                     qWarning("SASL failure without a recognized condition element");
 
                 // handle text elements
-                auto                  nodes = e.elementsByTagNameNS(NS_SASL, QLatin1String("text"));
+                auto                  nodes = e.elementsByTagNameNS(ns, QLatin1String("text"));
                 decltype(errLangText) lt;
                 for (int i = 0; i < nodes.count(); i++) {
                     auto    e    = nodes.item(i).toElement();

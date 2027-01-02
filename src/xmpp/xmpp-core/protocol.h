@@ -38,6 +38,7 @@
 #define NS_STREAMS "urn:ietf:params:xml:ns:xmpp-streams"
 #define NS_TLS "urn:ietf:params:xml:ns:xmpp-tls"
 #define NS_SASL "urn:ietf:params:xml:ns:xmpp-sasl"
+#define NS_SASL2 "urn:xmpp:sasl:2"
 #define NS_SASL_CB "urn:xmpp:sasl-cb:0"
 #define NS_SESSION "urn:ietf:params:xml:ns:xmpp-session"
 #define NS_STANZAS "urn:ietf:params:xml:ns:xmpp-stanzas"
@@ -66,6 +67,8 @@ public:
     bool        session_supported;
     bool        session_required;
     QStringList sasl_mechs;
+    QStringList sasl2_mechs;
+    bool        sasl2_inline_sm = false;
     QStringList sasl_cb_types;
     QStringList compression_mechs;
     QStringList hosts;
@@ -156,7 +159,7 @@ public:
     QString    saslMech() const;
     QByteArray saslStep() const;
     void       setSASLMechList(const QStringList &list);
-    void       setSASLFirst(const QString &mech, const QByteArray &step);
+    void       setSASLFirst(const QString &mech, const QByteArray &step, bool hasInitial = true);
     void       setSASLNext(const QByteArray &step);
     void       setSASLAuthed();
 
@@ -224,6 +227,7 @@ protected:
     QStringList sasl_mechlist;
     QByteArray  sasl_step;
     bool        sasl_authed;
+    bool        saslHasInitial = false;
 
     QDomElement stanzaToRecv;
 
@@ -302,6 +306,7 @@ public:
     // static QString xmlToString(const QDomElement &e, bool clip=false);
 
     StreamManagement sm;
+    bool awaitingSasl2Verification() const { return step == VerifySasl2; }
     void requestSMProbe() { smProbeRequested = true; }
 
     class DBItem {
@@ -329,6 +334,8 @@ private:
         GetSASLFirst,       // perform sasl first step using provided data
         GetSASLChallenge,   // read server sasl challenge
         GetSASLNext,        // perform sasl next step using provided data
+        VerifySasl2,
+        FinishInlineResume,
         HandleSASLSuccess,  // handle what must be done after reporting sasl success
         GetBindResponse,    // read bind response
         HandleAuthGet,      // send old-protocol auth-get
@@ -342,6 +349,12 @@ private:
 
     bool server, dialback, dialback_verify;
     int  step;
+
+    bool usingSasl2 = false;
+    bool inlineResume = false;
+    QDomElement inlineResult;
+    QDomElement resumeRequest();
+    bool parseSasl2Success(const QDomElement &success);
 
     bool digest;
     bool tls_started, sasl_started, compress_started;

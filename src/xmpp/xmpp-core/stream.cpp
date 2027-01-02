@@ -704,10 +704,10 @@ void ClientStream::ss_error(int x)
     }
 }
 
-void ClientStream::sasl_clientFirstStep(bool, const QByteArray &ba)
+void ClientStream::sasl_clientFirstStep(bool hasInitial, const QByteArray &ba)
 {
     qCDebug(saslChannelBindingLog).noquote() << "selected SASL mechanism:" << d->sasl->mechanism();
-    d->client.setSASLFirst(d->sasl->mechanism(), ba);
+    d->client.setSASLFirst(d->sasl->mechanism(), ba, hasInitial);
     // d->client.sasl_mech = mech;
     // d->client.sasl_firstStep = stepData ? true : false;
     // d->client.sasl_step = stepData ? *stepData : QByteArray();
@@ -717,6 +717,10 @@ void ClientStream::sasl_clientFirstStep(bool, const QByteArray &ba)
 
 void ClientStream::sasl_nextStep(const QByteArray &stepData)
 {
+    // Some providers report an empty last step before authenticated().
+    // Only the latter confirms successful verification of server-final data.
+    if (d->mode == Client && d->client.awaitingSasl2Verification())
+        return;
     if (d->mode == Client)
         d->client.setSASLNext(stepData);
     // d->client.sasl_step = stepData;
@@ -764,7 +768,10 @@ void ClientStream::sasl_authenticated()
 #endif
     d->sasl_ssf = d->sasl->ssf();
 
-    if (d->mode == Server) {
+    if (d->mode == Client && d->client.awaitingSasl2Verification()) {
+        d->client.setSASLAuthed();
+        processNext();
+    } else if (d->mode == Server) {
         d->srv.setSASLAuthed();
         processNext();
     }
