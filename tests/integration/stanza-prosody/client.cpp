@@ -6,6 +6,7 @@
 #include <iris/xmpp_discoitem.h>
 #include <iris/xmpp_message.h>
 #include <iris/xmpp_tasks.h>
+#include <iris/xmpp_liveroster.h>
 #include <iris/xmpp_caps.h>
 
 #include <QtCrypto>
@@ -71,6 +72,59 @@ QDomDocument parseWire(const QString &xml)
 #endif
         return {};
     return doc;
+}
+
+bool rosterVersioning(Client *client, Client *)
+{
+    QObject scope;
+    const Jid contact(QStringLiteral("iris-roster-test@") + client->jid().domain());
+    int changes = 0;
+    QObject::connect(client, &Client::rosterItemAdded, &scope, [&] { ++changes; });
+    QObject::connect(client, &Client::rosterItemUpdated, &scope, [&] { ++changes; });
+    QObject::connect(client, &Client::rosterItemRemoved, &scope, [&] { ++changes; });
+    auto version = [&] { return client->rosterVersion(client->jid()); };
+    auto fetch = [&](bool incremental) {
+        QObject request;
+        bool done = false, success = false, sent = false;
+        const auto expected = version();
+        QObject::connect(client, &Client::xmlOutgoing, &request, [&](const QString &xml) {
+            const auto iq = parseWire(xml).documentElement().firstChildElement();
+            const auto query = iq.firstChildElement();
+            if (iq.attribute("type") == "get" && query.namespaceURI() == "jabber:iq:roster")
+                sent = query.hasAttribute("ver") && query.attribute("ver") == expected;
+        });
+        QObject::connect(client, &Client::rosterRequestFinished, &request, [&](bool ok, int, const QString &) {
+            success = ok;
+            done = true;
+        });
+        client->rosterRequest(false);
+        return waitFor([&] { return done; }) && success && sent && !version().isEmpty()
+            && client->incrementalRosterResult() == incremental;
+    };
+    auto change = [&](bool remove) {
+        const auto before = version();
+        const int previousChanges = changes;
+        JT_Roster task(client->rootTask());
+        bool done = false;
+        QObject::connect(&task, &Task::finished, &task, [&] { done = true; });
+        if (remove)
+            task.remove(contact);
+        else
+            task.set(contact, QStringLiteral("Roster test"), { QStringLiteral("Friends") });
+        task.go(false);
+        // Prosody can use the same version for an initial empty roster and its first addition.
+        return waitFor([&] { return done && changes > previousChanges; }) && task.success() && !version().isEmpty()
+            && (!remove || version() != before);
+    };
+    if (!check(fetch(false), "Could not bootstrap roster version")
+        || !check(change(false), "Missing versioned add push"))
+        return false;
+    changes = 0;
+    if (!check(fetch(true) && !changes && client->roster().find(contact) != client->roster().end(),
+               "Unchanged roster was reimported or lost"))
+        return false;
+    return check(change(true) && client->roster().find(contact) == client->roster().end(),
+                 "Missing versioned remove push");
 }
 
 bool messageNamespaces(Client *sender, Client *receiver)
@@ -451,6 +505,7 @@ int main(int argc, char **argv)
     // Add small independent wire regressions here. Reuse the server and login
     // fixture; a case must use unique IDs and leave no pending callbacks.
     const Case cases[] = {
+        { "roster-versioning", rosterVersioning },
         { "message-namespaces", messageNamespaces },
         { "disco-caps", discoCaps },
         { "jingle-semi-anonymous", [](Client *a, Client *b) { return mucHandshake(a, b, true); } },

@@ -19,6 +19,8 @@
 
 #include "xmpp_tasks.h"
 
+#include <optional>
+
 #include "xmpp/base/timezone.h"
 #include "xmpp_bitsofbinary.h"
 #include "xmpp_caps.h"
@@ -77,7 +79,7 @@ static QString lineDecode(const QString &str)
     return ret;
 }
 
-static Roster xmlReadRoster(const QDomElement &q, bool push)
+static std::optional<Roster> xmlReadRoster(const QDomElement &q, bool push)
 {
     Roster r;
 
@@ -88,7 +90,8 @@ static Roster xmlReadRoster(const QDomElement &q, bool push)
 
         if (i.tagName() == "item") {
             RosterItem item;
-            item.fromXml(i);
+            if (!item.fromXml(i) || (!push && item.subscription().type() == Subscription::Remove))
+                return std::nullopt;
 
             if (push)
                 item.setIsPush(true);
@@ -353,6 +356,9 @@ public:
     Private() = default;
 
     Roster             roster;
+    QString            version;
+    bool               versioned = false;
+    bool               incremental = false;
     QString            groupsDelimiter;
     QList<QDomElement> itemList;
 };
@@ -368,11 +374,25 @@ JT_Roster::~JT_Roster() { delete d; }
 void JT_Roster::get()
 {
     type = Get;
+    d->versioned = d->incremental = false;
+    d->version.clear();
+    d->roster.clear();
     // to = client()->host();
     iq                = createIQ(doc(), "get", to.full(), id());
     QDomElement query = doc()->createElementNS("jabber:iq:roster", "query");
     iq.appendChild(query);
 }
+
+void JT_Roster::getVersioned(const QString &version)
+{
+    get();
+    d->versioned = true;
+    queryTag(iq).setAttribute(QStringLiteral("ver"), version);
+}
+
+bool JT_Roster::incrementalResult() const { return d->incremental; }
+
+QString JT_Roster::version() const { return d->version; }
 
 void JT_Roster::set(const Jid &jid, const QString &name, const QStringList &groups)
 {
@@ -497,8 +517,24 @@ bool JT_Roster::take(const QDomElement &x)
 
     if (type == Get) {
         if (x.attribute("type") == "result") {
-            QDomElement q = queryTag(x);
-            d->roster     = xmlReadRoster(q, false);
+            // RFC 6121 section 2.6.3 distinguishes no payload from an empty roster query.
+            const auto q = x.firstChildElement();
+            if (d->versioned && q.isNull()) {
+                d->incremental = true;
+                setSuccess();
+                return true;
+            }
+            if (q.localName() != QLatin1String("query") || q.namespaceURI() != QLatin1String("jabber:iq:roster")) {
+                setError(400, tr("Invalid roster result"));
+                return true;
+            }
+            const auto roster = xmlReadRoster(q, false);
+            if (!roster) {
+                setError(400, tr("Invalid roster item"));
+                return true;
+            }
+            d->roster = *roster;
+            d->version = q.attribute(QStringLiteral("ver"));
             setSuccess();
         } else {
             setError(x);
@@ -549,9 +585,16 @@ bool JT_Roster::take(const QDomElement &x)
 //----------------------------------------------------------------------------
 // JT_PushRoster
 //----------------------------------------------------------------------------
-JT_PushRoster::JT_PushRoster(Task *parent) : Task(parent) { }
+class JT_PushRoster::Private {
+public:
+    QString version;
+};
 
-JT_PushRoster::~JT_PushRoster() { }
+JT_PushRoster::JT_PushRoster(Task *parent) : Task(parent), d(new Private) { }
+
+JT_PushRoster::~JT_PushRoster() { delete d; }
+
+QString JT_PushRoster::version() const { return d->version; }
 
 bool JT_PushRoster::take(const QDomElement &e)
 {
@@ -562,7 +605,12 @@ bool JT_PushRoster::take(const QDomElement &e)
     if (!iqVerify(e, client()->host(), "", "jabber:iq:roster"))
         return false;
 
-    emit roster(xmlReadRoster(queryTag(e), true));
+    const auto query = queryTag(e);
+    const auto items = xmlReadRoster(query, true);
+    if (!items || items->isEmpty())
+        return false;
+    d->version = query.attribute(QStringLiteral("ver"));
+    emit roster(*items);
     send(createIQ(doc(), "result", e.attribute("from"), e.attribute("id")));
 
     return true;

@@ -94,6 +94,9 @@ public:
     ~JT_Roster();
 
     void get();
+    void getVersioned(const QString &version);
+    bool incrementalResult() const;
+    QString version() const;
     void set(const Jid &, const QString &name, const QStringList &groups);
     void remove(const Jid &);
 
@@ -126,6 +129,7 @@ class JT_PushRoster : public Task {
 public:
     JT_PushRoster(Task *parent);
     ~JT_PushRoster();
+    QString version() const;
 
     bool take(const QDomElement &);
 
