@@ -8,6 +8,15 @@
 #include <cstdlib>
 #include <variant>
 
+#ifdef TEST_STATIC_QCA
+#include <QtPlugin>
+#ifdef Q_OS_WIN
+Q_IMPORT_PLUGIN(qca_wincrypto)
+#else
+Q_IMPORT_PLUGIN(qca_ossl)
+#endif
+#endif
+
 using namespace XMPP;
 
 static void check(bool condition, const char *message)
@@ -316,6 +325,7 @@ static void testBind2()
     }
 }
 
+#ifndef TEST_PRIVATE_QCA
 static void testFast()
 {
     if (!QCA::isSupported("hmac(sha256)") || !QCA::isSupported("tls"))
@@ -360,6 +370,8 @@ static void testFast()
         }
     }
 }
+
+#endif
 
 static void testSMAcknowledgements()
 {
@@ -488,9 +500,11 @@ static void testSMNegotiation()
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+#ifndef TEST_PRIVATE_QCA
     QCA::Initializer init;
-    testBind2();
     testFast();
+#endif
+    testBind2();
     testSasl();
     testSasl2();
     testBinding();
