@@ -117,6 +117,12 @@ under the service's existing access policy. The usual PEP default grants
 access to presence subscribers. [XEP-0384](https://xmpp.org/extensions/xep-0384.html)
 [Legacy XEP-0384](https://xmpp.org/extensions/attic/xep-0384-0.3.0.html)
 
+On reconnect Iris reads the registered device's bundle for each supported
+profile and compares the identity, signed prekey, signature and one-time keys
+with the local public material. Missing or inconsistent items are republished.
+Within a connection, renaming a confirmed device updates only the list.
+Calling `setUp(label, true)` or `publishOwnBundle()` forces publication.
+
 Each device list is one logical item. Iris requests the latest item and
 accepts alternate item IDs. Its publications use `current`. Concurrent
 requests for a bare JID and profile share an IQ. A valid PEP notification
@@ -361,7 +367,7 @@ a message on either classical profile.
    leave the old snapshot intact. No ciphertext or plaintext is released
    until the write succeeds.
 2. Register it with `client->encryptionManager()->registerMethod(method)`.
-   Call `publish(client)` at login and regularly for rotation, and again when
+   Call `synchronize(client, options)` at login and regularly for rotation, and again when
    a receive job reports `details["bundleChanged"]`. Inspect the returned
    jobs for PEP failures. Refresh the local and peer lists at login and on
    device-list changes using `refresh(client, owner)`.
@@ -373,6 +379,17 @@ a message on either classical profile.
 4. Request `XmppStanza | FullContent` sessions through the manager. For MAM
    replay pass the trusted server timestamp as a QDateTime under
    `options["archiveTimestamp"]` and set the archive replay flag.
+
+Persist the successful job's opaque `details["bundleReceipt"]` per account and
+supply it in the next publication options. It covers public material only.
+New or changed keys always trigger a write. With an unchanged receipt, Iris
+checks the device item ID via XEP-0060 section 5.5. If discovery is unavailable
+or omits the ID, Iris reads the specific bundle and compares the public
+material and signatures. Discovery by ID cannot detect a server rollback
+that retained the same ID. Use `publish(client)` to force a full repair.
+Use `Rename` only after successful synchronization on this connection.
+Pass the successful job's stanza to `refreshOwnDevices` to avoid a second
+list request. Ignore equivalent self notifications using `sameDeviceList`.
 
 When built with classical OMEMO, `publish(client, label)` sets a public name
 (up to 52 characters). An empty string clears it. The one-argument overload

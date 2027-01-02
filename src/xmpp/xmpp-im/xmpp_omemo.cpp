@@ -684,6 +684,7 @@ public:
         QPointer<EncryptionJob> devices;
         QDomDocument            checkedList;
         uint32_t                publishedSignedPreKeyId = 0;
+        uint32_t                publishedPreKeyId = 0;
         bool                    bundlePublished      = false;
         bool                    listPublished        = false;
         bool                    bundleFailed         = false;
@@ -3054,7 +3055,65 @@ public:
             });
     }
 
-    EncryptionJob *setUpProfile(OmemoProtocol protocol)
+    // Reuse the normal publication worker for a first registration, changed
+    // keys, explicit repair or an unsuccessful previous attempt.
+    EncryptionJob *ensureBundle(OmemoProtocol protocol, bool force)
+    {
+        auto       &pub = publications[protocol];
+        const auto &own = *data.ownDevice;
+        if (force || pub.bundle || pub.bundleFailed || !own.registeredProtocols.testFlag(protocol)
+            || (pub.bundlePublished
+                && (pub.publishedSignedPreKeyId != own.latestSignedPreKeyId
+                    || pub.publishedPreKeyId != own.latestPreKeyId)))
+            return q->publishOwnBundle(protocol);
+        auto *job = new EncryptionJob(q);
+        if (pub.bundlePublished) {
+            job->complete(QDomElement());
+            return job;
+        }
+        // A registration in local storage does not prove the PEP item survived
+        // disconnect. Compare the actual public keys, including one-time keys.
+        requestBundle(client->jid().bare(), own.id, protocol,
+                      [this, job, protocol](std::optional<Bundle> remote, JobError error, const QString &message) {
+                          if (error == JobError::Cancelled || !data.ownDevice) {
+                              job->fail(JobError::Cancelled, message);
+                              return;
+                          }
+                          if (error == JobError::NetworkError) {
+                              job->fail(error, message);
+                              return;
+                          }
+                          QString    reason;
+                          const auto local = ownBundle(protocol, &reason);
+                          if (!local) {
+                              job->fail(JobError::StorageError, reason);
+                              return;
+                          }
+                          if (remote)
+                              std::sort(remote->preKeys.begin(), remote->preKeys.end());
+                          if (remote && remote->identityKey == local->identityKey
+                              && remote->signedPreKeyId == local->signedPreKeyId
+                              && remote->signedPreKey == local->signedPreKey
+                              && remote->signedPreKeySignature == local->signedPreKeySignature
+                              && remote->preKeys == local->preKeys && !publications.value(protocol).bundle) {
+                              auto &state                   = publications[protocol];
+                              state.bundlePublished         = true;
+                              state.publishedSignedPreKeyId = local->signedPreKeyId;
+                              state.publishedPreKeyId       = data.ownDevice->latestPreKeyId;
+                              retireObsoleteSignedPreKeys();
+                              job->complete(QDomElement());
+                              return;
+                          }
+                          auto *write = q->publishOwnBundle(protocol);
+                          onJobFinished(write, job, [write, job]() {
+                              write->deleteLater();
+                              finishJob(job, write->error(), write->errorString());
+                          });
+                      });
+        return job;
+    }
+
+    EncryptionJob *setUpProfile(OmemoProtocol protocol, bool force)
     {
         if (const auto running = publications.value(protocol).setup)
             return followJob(running);
@@ -3068,7 +3127,7 @@ public:
             updateProfileStates();
             finishJob(job, error, message);
         };
-        auto *bundle = q->publishOwnBundle(protocol);
+        auto *bundle = ensureBundle(protocol, force);
         onJobFinished(bundle, job, [this, job, bundle, protocol, done]() {
             bundle->deleteLater();
             if (!bundle->success()) {
@@ -4584,7 +4643,9 @@ bool OmemoEncryption::setTrustLevel(const Jid &owner, const QByteArray &identity
 int  OmemoEncryption::minimumEnvelopeSize() const { return d->minimumEnvelopeSize; }
 void OmemoEncryption::setMinimumEnvelopeSize(int bytes) { d->minimumEnvelopeSize = std::max(0, bytes); }
 
-EncryptionJob *OmemoEncryption::setUp(const QString &deviceLabel)
+EncryptionJob *OmemoEncryption::setUp(const QString &deviceLabel) { return setUp(deviceLabel, false); }
+
+EncryptionJob *OmemoEncryption::setUp(const QString &deviceLabel, bool force)
 {
     auto *job = new EncryptionJob(this);
     if (!d->signalContext || d->supportedProtocols == OmemoProtocols()) {
@@ -4596,13 +4657,13 @@ EncryptionJob *OmemoEncryption::setUp(const QString &deviceLabel)
         job->fail(JobError::NetworkError, QStringLiteral("No active XMPP connection for OMEMO publication"));
         return job;
     }
-    const auto start = [this, job, deviceLabel]() {
+    const auto start = [this, job, deviceLabel, force]() {
         if (job->isFinished())
             return;
         if (!d->serverSupportsPublication(OmemoProtocol::Omemo2)
             && (!d->supportedProtocols.testFlag(OmemoProtocol::Legacy)
                 || !d->serverSupportsPublication(OmemoProtocol::Legacy))) {
-            d->runProfileJobs(job, [this](OmemoProtocol protocol) { return d->setUpProfile(protocol); });
+            d->runProfileJobs(job, [this, force](OmemoProtocol protocol) { return d->setUpProfile(protocol, force); });
             return;
         }
         QString error;
@@ -4612,7 +4673,7 @@ EncryptionJob *OmemoEncryption::setUp(const QString &deviceLabel)
         }
         if (!d->signedPreKeyMaintenance.isActive())
             d->signedPreKeyMaintenance.start();
-        d->runProfileJobs(job, [this](OmemoProtocol protocol) { return d->setUpProfile(protocol); });
+        d->runProfileJobs(job, [this, force](OmemoProtocol protocol) { return d->setUpProfile(protocol, force); });
     };
 
     auto *disco = d->client->serverInfoManager();
@@ -4706,6 +4767,7 @@ EncryptionJob *OmemoEncryption::publishOwnBundle(OmemoProtocol protocol)
         if (publication.bundlePublished && d->data.ownDevice) {
             // ensureSignedPreKey does not rotate during a bundle publication.
             publication.publishedSignedPreKeyId = d->data.ownDevice->latestSignedPreKeyId;
+            publication.publishedPreKeyId = d->data.ownDevice->latestPreKeyId;
             d->retireObsoleteSignedPreKeys();
         }
         publication.bundleFailed    = error != JobError::None && error != JobError::Cancelled;
