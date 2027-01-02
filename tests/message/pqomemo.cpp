@@ -61,12 +61,111 @@ static void vectors()
                  "f2def0daffbdfd91a33065c1e383473a1eacce6e5709833d286c5e399e19c77a",
           "4.9.3 hybrid fingerprint");
 }
+static void publicationTraffic(Endpoint &peer)
+{
+    using Mode  = PqOmemoEncryption::PublicationMode;
+    using Stage = PqOmemoEncryption::PublicationStage;
+    Endpoint   local("publication");
+    QByteArray snapshot;
+    auto       save = [&](const QByteArray &bytes) {
+        snapshot = bytes;
+        return true;
+    };
+    PqOmemoEncryption initial(local.jid, local.trust, save);
+    check(initial.setup({ }), "publication setup");
+    const auto                     owner = local.jid.bare(), itemId = QString::number(initial.deviceId());
+    const auto                     bundles = initial.bundlesNode(), devices = initial.devicesNode();
+    int                            writes = 0, reads = 0, lists = 0, updates = 0, probes = 0;
+    QList<Stage>                   stages;
+    PqOmemoEncryption::Publication options;
+    options.label    = "Phone";
+    options.progress = [&](Stage stage) { stages.append(stage); };
+    bool disco       = true;
+    replyOverride    = [&](const QDomElement &iq, const Jid &) {
+        const auto pubsub = iq.firstChildElement("pubsub");
+        const auto set    = pubsub.firstChildElement("publish").attribute("node");
+        const auto get    = pubsub.firstChildElement("items").attribute("node");
+        writes += set == bundles;
+        reads += get == bundles;
+        updates += set == devices;
+        lists += get == devices;
+        const auto query = iq.firstChildElement("query");
+        if (query.namespaceURI() != "http://jabber.org/protocol/disco#items" || query.attribute("node") != bundles)
+            return QDomElement();
+        ++probes;
+        if (!disco)
+            return error(iq, "feature-not-implemented");
+        auto result = reply(iq, "result");
+        auto answer = query.cloneNode(false).toElement();
+        result.appendChild(answer);
+        for (const auto &id : pep.value(owner).value(bundles).keys()) {
+            auto entry = answer.ownerDocument().createElementNS(query.namespaceURI(), "item");
+            entry.setAttribute("jid", owner);
+            entry.setAttribute("name", id);
+            answer.appendChild(entry);
+        }
+        return result;
+    };
+    auto run = [&](PqOmemoEncryption &method, Mode mode = Mode::Check) {
+        writes = reads = lists = updates = probes = 0;
+        stages.clear();
+        options.mode = mode;
+        auto *job    = wait(method.synchronize(&local.client, options), local, peer);
+        if (job->success()) {
+            options.receipt = job->metadata().details.value("bundleReceipt").toByteArray();
+            check(!options.receipt.isEmpty(), "successful publication has no receipt");
+            check(wait(method.refreshOwnDevices(&local.client, job->stanza()), local, peer)->success(),
+                  "reuse published device list");
+        }
+        return job->success();
+    };
+    check(run(initial) && writes == 1 && lists == 1 && updates == 1
+              && stages == QList<Stage> { Stage::PublishBundle, Stage::ReadDevices, Stage::PublishDevices },
+          "first publication or duplicate list fetch");
+    const auto        first = pep[owner][devices]["current"].cloneNode(true).toElement();
+    PqOmemoEncryption restored(local.jid, local.trust, save);
+    check(restored.setup(snapshot) && run(restored) && probes == 1 && !reads && !writes && !updates && lists == 1
+              && stages == QList<Stage> { Stage::CheckBundle, Stage::ReadDevices },
+          "unchanged reconnect transferred the PQ bundle");
+    check(PqOmemoEncryption::sameDeviceList(first, pep[owner][devices]["current"]), "self echo not recognized");
+    options.label = "Laptop";
+    check(run(restored, Mode::Rename) && !writes && !reads && !probes && lists == 1 && updates == 1
+              && !PqOmemoEncryption::sameDeviceList(first, pep[owner][devices]["current"])
+              && PqOmemoEncryption::sameDeviceList(first, pep[owner][devices]["current"], restored.deviceId()),
+          "rename traffic");
+    auto changed = first.cloneNode(true).toElement();
+    auto other = changed.ownerDocument().createElementNS(restored.namespaceUri(), "device");
+    other.setAttribute("id", restored.deviceId() == 42 ? 43 : 42);
+    changed.appendChild(other);
+    check(!PqOmemoEncryption::sameDeviceList(first, changed, restored.deviceId()), "missed a new sibling");
+    disco = false;
+    check(run(restored) && probes == 1 && reads == 1 && !writes, "fallback unnecessarily republished");
+    auto keys = pep[owner][bundles][itemId].firstChildElement("kem-prekeys");
+    keys.removeChild(keys.firstChildElement());
+    check(run(restored) && reads == 1 && writes == 1, "stale server keys were ignored");
+    disco = true;
+    pep[owner][bundles].remove(itemId);
+    rejectPepWrite = [&](const QString &node) { return node == bundles; };
+    check(!run(restored) && writes == 1 && !updates, "missing item or rejected repair ignored");
+    rejectPepWrite = { };
+    check(run(restored) && writes == 1 && pep[owner][bundles].contains(itemId), "failed repair not retried");
+    check(run(restored, Mode::Force) && writes == 1 && !reads && !probes, "manual publication suppressed");
+    pep[owner][devices].clear();
+    check(run(restored) && !writes && updates == 1, "device list recovery rewrote bundle");
+    pep[owner].remove(devices);
+    check(run(restored) && !writes && updates == 1, "deleted device node not restored");
+    pep[owner][devices]["current"] = pepDocument.createElement("invalid");
+    check(!run(restored) && !writes && !updates, "overwrote malformed device list");
+    replyOverride = { };
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QCA::Initializer qca;
     vectors();
     Endpoint   alice("alice"), bob("bob");
+    publicationTraffic(alice);
     QByteArray sa, sb;
     bool       fail = false;
     auto       save = [&](const QByteArray &v) {
@@ -108,7 +207,10 @@ int main(int argc, char **argv)
     check(wait(b.publish(&bob.client, QStringLiteral("")), alice, bob)->success() && labels().isEmpty()
               && !record().hasAttribute("label") && !record().hasAttribute("labelsig"),
           "remove PQ label");
-    check(wait(b.publish(&bob.client, name), alice, bob)->success(), "restore signed name");
+    auto *published = wait(b.publish(&bob.client, name), alice, bob);
+    check(published->success(), "restore signed name");
+    PqOmemoEncryption::Publication previous;
+    previous.receipt = published->metadata().details.value("bundleReceipt").toByteArray();
     check(!pep.value(alice.jid.bare()).contains(OmemoEncryption::devicesNode()), "classical node touched");
     check(!a.setBundles(bob.jid, { { b.deviceId(), b.bundle() } }), "untrusted key");
     auto trust = [](Endpoint &e, const Jid &peer, const PqOmemoEncryption &m) {
@@ -162,7 +264,14 @@ int main(int argc, char **argv)
               && received->stanza().firstChildElement("replace").attribute("id") == "private-id",
           "SCE restore");
     check(received->metadata().details.value("bundleChanged").toBool(), "replenish prekeys");
-    check(wait(b.publish(&bob.client), alice, bob)->success(), "publish replenished bundle");
+    int replacements = 0;
+    onStanza = [&](const Endpoint &, QDomElement &iq) {
+        if (iq.firstChildElement("pubsub").firstChildElement("publish").attribute("node") == b.bundlesNode())
+            ++replacements;
+    };
+    check(wait(b.synchronize(&bob.client, previous), alice, bob)->success() && replacements == 1,
+          "consumed prekey did not trigger publication");
+    onStanza = {};
     check(!rx->decrypt(xml)->success(), "replay");
     bm->unregisterMethod(&b);
     PqOmemoEncryption restored(bob.jid, bob.trust, save);

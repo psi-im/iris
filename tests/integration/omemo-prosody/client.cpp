@@ -10,6 +10,7 @@
 #include <iris/xmpp_omemo.h>
 #ifdef IRIS_ENABLE_PQOMEMO
 #include <iris/xmpp_pqomemo.h>
+#include <iris/xmpp_pubsub.h>
 #endif
 #include <iris/xmpp_serverinfomanager.h>
 #include <iris/xmpp_status.h>
@@ -166,6 +167,10 @@ public:
             const auto pubsub = stanza.firstChildElement(QStringLiteral("pubsub"));
             for (auto child = pubsub.firstChildElement(); !child.isNull(); child = child.nextSiblingElement()) {
                 const auto node = child.attribute(QStringLiteral("node"));
+                if (child.tagName() == QLatin1String("publish")) {
+                    ++writes[node];
+                    emit changed();
+                }
                 if (node.startsWith(OmemoEncryption::namespaceUri())
                     || node.startsWith(OmemoEncryption::legacyNamespaceUri())) {
                     const auto key = stanza.attribute(QStringLiteral("type")) + QLatin1Char(' ')
@@ -363,6 +368,7 @@ public:
     }
 
     Jid jid;
+    QMap<QString, int> writes;
     MemoryOmemoStorage storage;
     MemoryEncryptionTrustStorage trust;
     Client client;
@@ -489,13 +495,32 @@ void exerciseMixed(Endpoint &desktop, Endpoint &phone, Endpoint &bob)
 #ifdef IRIS_ENABLE_PQOMEMO
 void runPqOmemo(Endpoint &desktop, Endpoint &phone, Endpoint &bob, const QString &profile)
 {
-    auto setup = [](Endpoint &endpoint) {
+    using Publication = PqOmemoEncryption::Publication;
+    using Mode = PqOmemoEncryption::PublicationMode;
+    QMap<Endpoint *, QByteArray> receipts;
+    auto sync = [&](Endpoint &endpoint, PqOmemoEncryption *method, Mode mode, const QString &label, int expected) {
+        Publication options;
+        options.mode = mode;
+        options.label = label;
+        options.receipt = receipts.value(&endpoint);
+        const auto before = endpoint.writes.value(method->bundlesNode());
+        auto *job = method->synchronize(&endpoint.client, options);
+        awaitJob(job, QStringLiteral("PQ device sync"));
+        require(job->success(), QStringLiteral("PQ sync failed: ") + job->errorString());
+        receipts[&endpoint] = job->metadata().details.value("bundleReceipt").toByteArray();
+        job->deleteLater();
+        require(endpoint.writes.value(method->bundlesNode()) == before + expected,
+                endpoint.jid.full() + QStringLiteral(" unexpected PQ bundle publish count"));
+    };
+    auto setup = [&](Endpoint &endpoint) {
         endpoint.connectAndSetUp(false);
         auto *method = new PqOmemoEncryption(endpoint.jid, endpoint.trust, [](const QByteArray &) { return true; },
                                             &endpoint.client);
         require(method->setup({}) && endpoint.client.encryptionManager()->registerMethod(method),
                 QStringLiteral("PQ setup failed"));
-        succeeded(method->publish(&endpoint.client), endpoint.jid.full() + QStringLiteral(" PQ publication"));
+        sync(endpoint, method, Mode::Check, endpoint.jid.resource(), 1);
+        sync(endpoint, method, Mode::Check, endpoint.jid.resource(), 0);
+        sync(endpoint, method, Mode::Rename, QStringLiteral("Renamed"), 0);
         return method;
     };
     auto approve = [](Endpoint &endpoint, const Endpoint &peer, PqOmemoEncryption *method) {
@@ -504,6 +529,15 @@ void runPqOmemo(Endpoint &desktop, Endpoint &phone, Endpoint &bob, const QString
     };
     auto *a = setup(desktop);
     auto *b = setup(bob);
+    auto *remove = bob.client.pubSubManager()->retract(bob.jid.withResource({}), b->bundlesNode(),
+                                                        QString::number(b->deviceId()), false);
+    bool removed = false;
+    QObject::connect(remove, &Task::finished, remove, [&removed] { removed = true; });
+    remove->go(false);
+    await(remove, &Task::finished, [&] { return removed; }, QStringLiteral("Remove PQ bundle"));
+    require(remove->success(), QStringLiteral("PQ bundle removal failed: ") + remove->statusString());
+    remove->deleteLater();
+    sync(bob, b, Mode::Check, QStringLiteral("Renamed"), 1);
     approve(bob, desktop, a);
     succeeded(b->refresh(&bob.client, desktop.jid), QStringLiteral("Discover desktop"));
     auto *p = setup(phone);
@@ -523,7 +557,8 @@ void runPqOmemo(Endpoint &desktop, Endpoint &phone, Endpoint &bob, const QString
     phone.expect(first, Forwarding::ForwardedCarbonsSent);
 
     // Publish the replenished prekeys before Bob discovers Alice's second device.
-    succeeded(p->publish(&phone.client), QStringLiteral("Update phone bundle"));
+    sync(phone, p, Mode::Check, QStringLiteral("Renamed"), 1);
+    sync(phone, p, Mode::Check, QStringLiteral("Renamed"), 0);
     succeeded(b->refresh(&bob.client, desktop.jid), QStringLiteral("Discover both Alice devices"));
     succeeded(b->refresh(&bob.client, bob.jid), QStringLiteral("Bob sibling discovery"));
     const auto reply = QStringLiteral("ci-omemo-pq-reply");
@@ -613,6 +648,13 @@ int main(int argc, char **argv)
     phone.expect(added, Forwarding::ForwardedCarbonsReceived);
     tablet->expect(added, Forwarding::ForwardedCarbonsReceived);
 
+    const auto bundleNode = protocol == OmemoProtocol::Legacy ? OmemoEncryption::legacyBundleNode(tabletId)
+                                                               : OmemoEncryption::bundlesNode();
+    // Wait for deferred prekey replenishment before saving the local snapshot.
+    await(tablet.get(), &Endpoint::changed, [&] { return tablet->writes.value(bundleNode) >= 2; },
+          QStringLiteral("Automatic prekey publication"));
+    succeeded(tablet->omemo->setUp(), QStringLiteral("Finish prekey publication"));
+
     // Recreate the actual client and stream with only the retained key/trust
     // stores. No old client, pending job or encrypted session object survives.
     const auto beforeReconnect = tablet->omemo->ownIdentityKey();
@@ -624,6 +666,11 @@ int main(int argc, char **argv)
     tablet.reset();
     tablet = std::make_unique<Endpoint>(tabletAddress, tabletPassword, savedStorage, savedTrust);
     tablet->connectAndSetUp();
+    require(!tablet->writes.value(bundleNode), QStringLiteral("Reconnect rewrote an unchanged OMEMO bundle"));
+    succeeded(tablet->omemo->setUp(QStringLiteral("Tablet renamed")), QStringLiteral("Rename tablet"));
+    require(!tablet->writes.value(bundleNode), QStringLiteral("Rename rewrote an OMEMO bundle"));
+    succeeded(tablet->omemo->publishOwnBundle(protocol), QStringLiteral("Force manual publication"));
+    require(tablet->writes.value(bundleNode) == 1, QStringLiteral("Explicit bundle publication skipped"));
     require(!beforeReconnect.isEmpty() && tabletId != 0 && tablet->omemo->ownDeviceId() == tabletId
                 && tablet->omemo->ownIdentityKey() == beforeReconnect,
             QStringLiteral("Reconnect replaced device identity"));
