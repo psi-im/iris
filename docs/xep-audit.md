@@ -347,7 +347,7 @@ Moderation IQ request/result/error, room-issued stanza-ID validation, action and
 
 ### [XEP-0484](https://xmpp.org/extensions/xep-0484.html) — 0.2.0 — partial
 
-Client FAST with HT-SHA-256 on verified TLS for automatic SM reconnects. Tokens stay in memory. No early data or explicit invalidation.
+Client FAST with HT-SHA-256 on verified TLS for SM recovery and fresh logins. Applications can restore an opaque credential from secure storage and track replacement or rejection. No early data or explicit server-side invalidation.
 
 See `xmpp-core/protocol.cpp`, `stream.cpp` and `tests/jingle/coreprotocolerrors.cpp`.
 

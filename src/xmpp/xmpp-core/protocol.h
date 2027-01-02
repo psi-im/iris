@@ -315,6 +315,9 @@ public:
     bool allowBind2 = false;
     QUuid fastUserAgent;
     bool prepareFast(QCA::TLS *tls);
+    bool restoreFastToken(const QByteArray &data);
+    QByteArray storedFastToken() const;
+    bool fastTokenChanged = false;
     bool usingFast() const { return !serverProof.isEmpty(); }
     StreamManagement sm;
     bool awaitingSasl2Verification() const { return step == VerifySasl2; }
@@ -374,6 +377,7 @@ private:
         QCA::SecureArray secret;
     };
     FastToken fastToken, pendingToken;
+    bool restoredFastToken = false;
     QString fastMechanism;
     QCA::SecureArray serverProof;
     QDomElement inlineResult;

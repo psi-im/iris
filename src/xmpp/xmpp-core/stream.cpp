@@ -458,6 +458,10 @@ const QString ClientStream::getSCRAMStoredSaltedHash()
 
 void ClientStream::setFastUserAgent(const QUuid &id) { d->client.fastUserAgent = id; }
 
+bool ClientStream::restoreFastToken(const QByteArray &data) { return d->client.restoreFastToken(data); }
+
+QByteArray ClientStream::fastToken() const { return d->client.storedFastToken(); }
+
 void ClientStream::setAllowBind2(bool b) { d->client.allowBind2 = b; }
 
 void ClientStream::setResourceBinding(bool b) { d->doBinding = b; }
@@ -935,6 +939,12 @@ void ClientStream::processNext()
         qDebug("Processing step...\n");
 #endif
         bool ok = d->client.processStep();
+        if (d->client.fastTokenChanged) {
+            d->client.fastTokenChanged = false;
+            emit fastTokenChanged();
+            if (!self)
+                return;
+        }
         // deal with send/received items
         for (const XmlProtocol::TransferItem &i : std::as_const(d->client.transferItemList)) {
             if (i.isExternal)

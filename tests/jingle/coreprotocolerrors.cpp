@@ -349,6 +349,38 @@ static void testFast()
                                  "expiry='2099-01-01T00:00:00Z'/></success>");
         check(protocol.processStep() && protocol.event == BasicProtocol::ESASLSuccess, "Missing SASL success");
         check(!protocol.processStep() && protocol.need == BasicProtocol::NSASLLayer, "Missing SASL layer");
+        const auto stored = protocol.storedFastToken();
+        check(protocol.fastTokenChanged && !stored.isEmpty(), "Verified token unavailable for storage");
+        protocol.fastTokenChanged = false;
+        {
+            CoreProtocol fresh;
+            fresh.fastUserAgent = QUuid::createUuid();
+            check(!fresh.restoreFastToken(stored), "Token crossed account IDs");
+            fresh.fastUserAgent = protocol.fastUserAgent;
+            check(!fresh.restoreFastToken("bad") && !fresh.restoreFastToken(QByteArray(stored).replace("2099", "2000")),
+                  "Malformed or expired credential accepted");
+            check(fresh.restoreFastToken(stored), "Failed to restore FAST token");
+            fresh.sm.state().setEnabled(true);
+            beginClient(fresh, features);
+            check(!fresh.processStep() && fresh.need == BasicProtocol::NSASLFirst && fresh.prepareFast(&tls),
+                  "Fresh login did not select restored FAST token");
+            check(fresh.processStep() && fresh.takeOutgoingData().contains("HT-SHA-256-NONE"), "No fresh FAST");
+            fresh.addIncomingData("<failure xmlns='urn:xmpp:sasl:2'/>");
+            check(!fresh.processStep() && fresh.need == BasicProtocol::NSASLFirst && fresh.fastTokenChanged
+                      && fresh.storedFastToken().isEmpty() && !fresh.prepareFast(&tls),
+                  "Revoked credential survived password fallback");
+        }
+        for (const auto &wrong : { QByteArray(stored).replace("alice@", "bob@"),
+                                   QByteArray(stored).replace("HT-SHA-256-NONE", "HT-SHA-256-EXPR") }) {
+            CoreProtocol fresh;
+            fresh.fastUserAgent = protocol.fastUserAgent;
+            check(fresh.restoreFastToken(wrong), "Failed to load test credential");
+            fresh.sm.state().setEnabled(true);
+            beginClient(fresh, features);
+            check(!fresh.processStep() && fresh.need == BasicProtocol::NSASLFirst && !fresh.prepareFast(&tls)
+                      && fresh.fastTokenChanged && fresh.storedFastToken().isEmpty(),
+                  "Mismatched FAST credential selected");
+        }
         protocol.reset();
         protocol.sm.state().setEnabled(true);
         protocol.sm.state().resumption_id = QStringLiteral("old");
