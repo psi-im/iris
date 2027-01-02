@@ -24,9 +24,9 @@ static QByteArray streamOpen()
                              "xmlns='jabber:client' from='example.test' version='1.0'>");
 }
 
-static void beginClient(CoreProtocol &protocol, const QByteArray &features)
+static void beginClient(CoreProtocol &protocol, const QByteArray &features, bool tls = true)
 {
-    protocol.startClientOut(Jid(QStringLiteral("alice@example.test/desktop")), false, true, true, false);
+    protocol.startClientOut(Jid(QStringLiteral("alice@example.test/desktop")), false, tls, true, false);
     check(protocol.processStep() && protocol.event == XmlProtocol::ESend, "Failed to send stream header");
     protocol.addIncomingData(streamOpen() + features);
     check(protocol.processStep() && protocol.event == XmlProtocol::ERecvOpen, "Failed to parse stream header");
@@ -144,6 +144,130 @@ static void testStream()
           "Unknown stream condition was not normalized");
     check(protocol.errLangText.value(QStringLiteral("en")) == QStringLiteral("Unknown failure"),
           "Stream error lost xml:lang on its description");
+}
+
+static void testSasl2()
+{
+    const auto features = QByteArrayLiteral(
+        "<stream:features><mechanisms xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><mechanism>EXTERNAL</mechanism>"
+        "</mechanisms><authentication xmlns='urn:xmpp:sasl:2'><mechanism>SCRAM-SHA-1</mechanism>"
+        "<mechanism>PLAIN</mechanism><inline><sm xmlns='urn:xmpp:sm:3'/></inline></authentication></stream:features>");
+    {
+        CoreProtocol protocol;
+        beginClient(protocol, features, false);
+        check(protocol.features.sasl2_mechs.isEmpty() && !protocol.features.sasl_mechs.contains("PLAIN"),
+              "Exposed SASL2 mechanisms without TLS");
+    }
+    {
+        CoreProtocol protocol;
+        protocol.sm.state().setEnabled(true);
+        protocol.sm.state().resumption_id = QStringLiteral("old");
+        beginClient(protocol, QByteArrayLiteral("<stream:features><authentication xmlns='urn:xmpp:sasl:2'>"
+                                              "<mechanism>PLAIN</mechanism></authentication></stream:features>"));
+        check(!protocol.processStep() && protocol.need == BasicProtocol::NSASLFirst, "SASL2-only offer ignored");
+        protocol.setSASLFirst(QStringLiteral("PLAIN"), "initial");
+        check(protocol.processStep() && !protocol.takeOutgoingData().contains("<resume"), "Unadvertised inline resume");
+        protocol.addIncomingData("<success xmlns='urn:xmpp:sasl:2'><authorization-identifier>alice@example.test"
+                                 "</authorization-identifier></success><stream:features>"
+                                 "<bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'/><sm xmlns='urn:xmpp:sm:3'/>"
+                                 "</stream:features>");
+        check(protocol.processStep() && protocol.event == BasicProtocol::ESASLSuccess, "SASL2 login failed");
+        check(!protocol.processStep() && protocol.need == BasicProtocol::NSASLLayer, "SASL layer not selected");
+        check(protocol.processStep() && protocol.event == BasicProtocol::EFeatures, "Missing features");
+        check(protocol.processStep() && protocol.takeOutgoingData().contains("<resume "), "Standalone resume lost");
+    }
+    auto start = [&](CoreProtocol &protocol, const QString &mechanism) {
+        beginClient(protocol, features);
+        check(!protocol.processStep() && protocol.need == BasicProtocol::NSASLFirst, "Missing SASL request");
+        protocol.takeOutgoingData();
+        protocol.setSASLFirst(mechanism, "initial");
+        check(protocol.processStep() && protocol.event == XmlProtocol::ESend, "Missing authentication");
+        return protocol.takeOutgoingData();
+    };
+    const auto identity = QByteArrayLiteral("<authorization-identifier>alice@example.test</authorization-identifier>");
+    {
+        CoreProtocol protocol;
+        const auto auth = start(protocol, QStringLiteral("PLAIN"));
+        check(auth.contains("<authenticate ") && auth.contains("urn:xmpp:sasl:2")
+                  && auth.contains("<initial-response") && auth.contains("aW5pdGlhbA==") && !auth.contains("<resume"),
+              "Wrong SASL2 initiation");
+        protocol.addIncomingData("<success xmlns='urn:xmpp:sasl:2'>" + identity
+                                 + "</success><stream:features><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'/>"
+                                   "</stream:features>");
+        check(protocol.processStep() && protocol.event == BasicProtocol::ESASLSuccess, "Missing SASL2 success");
+        check(!protocol.processStep() && protocol.need == BasicProtocol::NSASLLayer, "Missing layer transition");
+        check(protocol.processStep() && protocol.event == BasicProtocol::EFeatures, "Lost coalesced features");
+        check(protocol.processStep() && protocol.event == XmlProtocol::ESend, "Expected ordinary resource binding");
+        const auto wire = protocol.takeOutgoingData();
+        check(wire.contains("<bind ") && !wire.contains("stream:stream"), "SASL2 restarted the stream");
+    }
+    {
+        CoreProtocol protocol;
+        const auto auth = start(protocol, QStringLiteral("EXTERNAL"));
+        check(auth.contains("<auth ") && !auth.contains("sasl:2"), "Legacy-only mechanism switched profiles");
+    }
+    {
+        CoreProtocol protocol;
+        start(protocol, QStringLiteral("PLAIN"));
+        protocol.addIncomingData("<failure xmlns='urn:xmpp:sasl:2'>"
+                                 "<not-authorized xmlns='urn:ietf:params:xml:ns:xmpp-sasl'/>"
+                                 "<text>Denied</text></failure>");
+        check(protocol.processStep() && protocol.event == XmlProtocol::EError
+                  && protocol.errorCode == BasicProtocol::ErrAuth && protocol.errLangText.value("") == "Denied",
+              "Lost SASL2 failure");
+    }
+    {
+        CoreProtocol protocol;
+        start(protocol, QStringLiteral("PLAIN"));
+        protocol.addIncomingData("<continue xmlns='urn:xmpp:sasl:2'><tasks><task>otp</task></tasks></continue>");
+        check(protocol.processStep() && protocol.event == XmlProtocol::EError
+                  && protocol.errorCode == BasicProtocol::ErrAuth && !protocol.isReady(),
+              "Unsupported authentication task must not start a session");
+    }
+    enum Result { Resumed, Failed, WrongId, Missing };
+    for (const auto mode : { Resumed, Failed, WrongId, Missing }) {
+        CoreProtocol protocol;
+        protocol.sm.state().setEnabled(true);
+        protocol.sm.state().resumption_id = QStringLiteral("previous");
+        protocol.sm.state().received_count = 9;
+        QDomDocument doc;
+        protocol.sm.addUnacknowledgedStanza(doc.createElement(QStringLiteral("message")));
+        protocol.sm.addUnacknowledgedStanza(doc.createElement(QStringLiteral("presence")));
+        const auto auth = start(protocol, QStringLiteral("SCRAM-SHA-1"));
+        check(auth.contains("<resume ") && auth.contains("previous") && auth.contains("9"), "Missing inline request");
+        protocol.addIncomingData("<challenge xmlns='urn:xmpp:sasl:2'>dGVzdA==</challenge>");
+        check(!protocol.processStep() && protocol.need == BasicProtocol::NSASLNext && protocol.saslStep() == "test",
+              "SASL2 challenge lost");
+        protocol.setSASLNext("answer");
+        check(protocol.processStep() && protocol.takeOutgoingData().contains("urn:xmpp:sasl:2"), "Wrong response");
+        QByteArray result;
+        if (mode == Resumed)
+            result = "<resumed xmlns='urn:xmpp:sm:3' previd='previous' h='1'/>";
+        if (mode == Failed)
+            result = "<failed xmlns='urn:xmpp:sm:3' h='1'/>";
+        if (mode == WrongId)
+            result = "<resumed xmlns='urn:xmpp:sm:3' previd='wrong' h='1'/>";
+        protocol.addIncomingData("<success xmlns='urn:xmpp:sasl:2'><additional-data>ZmluYWw=</additional-data>"
+                                 + identity + result + "</success>");
+        if (mode == WrongId || mode == Missing) {
+            check(protocol.processStep() && protocol.event == XmlProtocol::EError
+                      && protocol.sm.state().send_queue.size() == 2, "Accepted mismatched or absent resume result");
+            continue;
+        }
+        check(!protocol.processStep() && protocol.need == BasicProtocol::NSASLNext && protocol.saslStep() == "final"
+                  && protocol.sm.state().send_queue.size() == 2 && protocol.takeOutgoingData().isEmpty(),
+              "Inline result applied before SASL verification");
+        protocol.setSASLAuthed();
+        check(protocol.processStep() && protocol.event == BasicProtocol::ESASLSuccess, "Missing verified success");
+        check(!protocol.processStep() && protocol.need == BasicProtocol::NSASLLayer, "Missing layer transition");
+        const int expected = mode == Failed ? int(XmlProtocol::ESMResumeFailed) : int(BasicProtocol::EReady);
+        check(protocol.processStep() && protocol.event == expected
+                  && protocol.sm.takeAckedCount() == 1 && protocol.sm.state().send_queue.size() == 1,
+              "Wrong inline resume outcome");
+        const auto replay = protocol.takeOutgoingData();
+        check(mode == Failed ? replay.isEmpty() : replay.contains("<presence") && !replay.contains("<message"),
+              "Incorrect inline replay");
+    }
 }
 
 static void testSMAcknowledgements()
@@ -274,6 +398,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     testSasl();
+    testSasl2();
     testBinding();
     testStream();
     testSMAcknowledgements();

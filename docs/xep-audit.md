@@ -187,9 +187,9 @@ Legacy zlib stream-compression negotiation and codec retained; XEP is obsolete a
 
 ### [XEP-0198](https://xmpp.org/extensions/xep-0198.html) — 1.6.3 — complete
 
-SM v3 enable/ack/resume, queue, replay and resumption location; acknowledgement ranges, failed-resume h and rejected enable are handled. Optional server max tracking and inline SASL2/BIND2 are absent; checking echoed previd would be defensive validation.
+SM v3 supports acknowledgement ranges, failed-resume counters, selective replay, location hints and bounded reconnects. The client can request an early acknowledgement and inline resumption in SASL2. Inline enable with Bind 2 remains outside this profile.
 
-**Evidence / follow-up:** XEP-0198 sections 3–6 require the server, not the client, to include the former ID in resumed; client handling uses h to replay unhandled stanzas. Tracking max is optional and inline SASL2/BIND2 applies only when those profiles are used. CoreProtocol does not verify echoed previd; this is a hardening opportunity, not an explicit receiver MUST in this revision. Reviewed source: `xmpp-core/sm.cpp`, `protocol.cpp`, `stream.cpp`, `tests/jingle/coreprotocolerrors.cpp`, `tests/integration/stanza-prosody/smreconnect.cpp`.
+The inline path checks the echoed session ID and waits for SASL verification before consuming acknowledgements. See `xmpp-core/sm.cpp`, `protocol.cpp`, `stream.cpp`, `tests/jingle/coreprotocolerrors.cpp` and `tests/integration/stanza-prosody/smreconnect.cpp`.
 
 ### [XEP-0199](https://xmpp.org/extensions/xep-0199.html) — 2.0.1 — complete
 
@@ -385,6 +385,12 @@ EME markers for OMEMO and legacy OpenPGP and incoming encryption metadata, inclu
 OMEMO 2 (0.9.1 wire profile with signed device labels) and historical legacy 0.3.0 (eu.siacs.conversations.axolotl). OMEMO 2 supports SCE, MUC encryption with host-supplied member/admin/owner lists, PEP lifecycle, recovery, archive/carbon integration and trust/storage. Incoming opt-out notification and mandatory confirmation gate are absent; automatic signed prekey rotation is not implemented. No OMEMO 1 profile claimed.
 
 **Evidence / follow-up:** XEP-0384 opt-out handling requires blocking outgoing messages until plaintext switch has been confirmed. No typed opt-out or gate found. MUC recipients must comprise all three affiliation lists; the OMEMO caller supplies them, and must perform XEP-0045 queries on joining. The lack of reusable MUC admin/owner queries is recorded under XEP-0045; failure to use available queries or track recipients in an OMEMO consumer belongs to XEP-0384. Do not infer cryptographic certification. Reviewed source: `docs/omemo.md`, `xmpp_omemo.h/.cpp`, `xmpp_omemostorage.h/.cpp`.
+
+### [XEP-0388](https://xmpp.org/extensions/xep-0388.html) — 1.0.4 — partial
+
+The TLS client selects SASL2 for compatible advertised mechanisms and keeps the existing mechanism preference and channel binding policy. It handles challenges, additional success data, failures, ordinary binding without a stream restart and inline XEP-0198 resumption. Mechanisms with their own security layer use the legacy profile. Interactive continuation tasks and server-side SASL2 are outside this implementation.
+
+See `xmpp-core/protocol.cpp`, `stream.cpp` and `tests/jingle/coreprotocolerrors.cpp`.
 
 ### [XEP-0391](https://xmpp.org/extensions/xep-0391.html) — 0.1.2 — complete
 
@@ -721,7 +727,7 @@ The following are noteworthy uncovered protocol families, not an exhaustive list
 | XEP-0319 Last User Interaction in Presence | No typed idle:1 presence helper found. Entity Time is XEP-0202. |
 | XEP-0352 Client State Indication | No csi:0 stream-state negotiation found. |
 | XEP-0373 / XEP-0374 OpenPGP for XMPP | Legacy OpenPGP wire fields and the encryption-method registry do not establish modern OpenPGP support. |
-| XEP-0386 / XEP-0388 Bind 2 / SASL2 | No bind2/SASL2 negotiation claimed. |
+| XEP-0386 Bind 2 | Fresh sessions still use ordinary resource binding. |
 | XEP-0441 MAM Preferences | No typed preferences task in archive API. |
 
 These are source-search/API findings, not decisions to implement or reject the extensions. Applications can implement additional extensions through generic tasks, stanza subscriptions and PubSub, but that does not automatically establish protocol-specific library support.
