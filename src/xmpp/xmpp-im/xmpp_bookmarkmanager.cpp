@@ -42,13 +42,14 @@ namespace {
     bool sameEditable(const NativeBookmark &a, const NativeBookmark &b)
     {
         return a.room().bare() == b.room().bare() && a.name() == b.name() && a.nick() == b.nick()
-            && a.password() == b.password() && a.autoJoin() == b.autoJoin();
+            && a.password() == b.password() && a.autoJoin() == b.autoJoin() && a.stayOnline() == b.stayOnline();
     }
 
     NativeBookmark withEditableFields(NativeBookmark base, const NativeBookmark &edit)
     {
         if (!base.isValid())
-            return NativeBookmark::create(edit.room(), edit.name(), edit.autoJoin(), edit.nick(), edit.password());
+            base = NativeBookmark::create(edit.room(), edit.name(), edit.autoJoin(), edit.nick(), edit.password());
+        base.setStayOnline(edit.stayOnline());
         base.setName(edit.name());
         base.setAutoJoin(edit.autoJoin());
         base.setNick(edit.nick());

@@ -66,6 +66,42 @@ QString NativeBookmark::name() const { return name_; }
 QString NativeBookmark::nick() const { return nick_; }
 QString NativeBookmark::password() const { return password_; }
 bool    NativeBookmark::autoJoin() const { return autoJoin_; }
+QString NativeBookmark::stayOnlineNamespace() { return QStringLiteral("https://psi-im.org/protocol/muc-stay/0"); }
+
+bool NativeBookmark::stayOnline() const
+{
+    for (auto e = extensions_.documentElement().firstChildElement(); !e.isNull(); e = e.nextSiblingElement()) {
+        if (e.namespaceURI() == stayOnlineNamespace() && e.localName() == QLatin1String("stay"))
+            return true;
+    }
+    return false;
+}
+
+void NativeBookmark::setStayOnline(bool enabled)
+{
+    if (enabled == stayOnline())
+        return;
+    // QDom copies share their nodes. Detach before editing the private marker.
+    extensions_ = extensions_.isNull() ? QDomDocument() : extensions_.cloneNode(true).toDocument();
+    auto root = extensions_.documentElement();
+    if (enabled) {
+        if (root.isNull()) {
+            root = extensions_.createElementNS(ns, QStringLiteral("extensions"));
+            extensions_.appendChild(root);
+        }
+        root.appendChild(extensions_.createElementNS(stayOnlineNamespace(), QStringLiteral("stay")));
+    } else {
+        for (auto e = root.firstChildElement(); !e.isNull();) {
+            const auto next = e.nextSiblingElement();
+            if (e.namespaceURI() == stayOnlineNamespace() && e.localName() == QLatin1String("stay"))
+                root.removeChild(e);
+            e = next;
+        }
+        if (!root.hasChildNodes() && !root.hasAttributes())
+            extensions_ = QDomDocument();
+    }
+}
+
 bool    NativeBookmark::hasSamePayload(const NativeBookmark &other) const
 {
     return room_.bare() == other.room_.bare() && name_ == other.name_ && nick_ == other.nick_

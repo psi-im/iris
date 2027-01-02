@@ -21,6 +21,9 @@ public:
     QString               nick() const;
     QString               password() const;
     bool                  autoJoin() const;
+    static QString        stayOnlineNamespace();
+    bool                  stayOnline() const;
+    void                  setStayOnline(bool);
     bool                  hasSamePayload(const NativeBookmark &other) const;
     void                  setName(const QString &);
     void                  setNick(const QString &);

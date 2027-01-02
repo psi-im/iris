@@ -38,6 +38,18 @@ int main(int argc, char **argv)
     // Editing a value copy must not mutate the original bookmark or its
     // opaque extension subtree. Serialization is a pure export operation.
     const NativeBookmark unchanged = original;
+    auto persistent = original;
+    persistent.setStayOnline(true);
+    QDomDocument output;
+    const auto roundTrip = NativeBookmark::fromItem(persistent.toItem(output));
+    check(roundTrip.stayOnline() && !original.stayOnline(), "Stay marker lost or shared across copies");
+    persistent.setStayOnline(false);
+    check(persistent.hasSamePayload(original), "Toggling stay changed unrelated extension data");
+    auto fresh = NativeBookmark::create(original.room(), original.name(), false);
+    fresh.setStayOnline(true);
+    check(fresh.stayOnline() && !fresh.autoJoin(), "Server participation forced a client join");
+    fresh.setStayOnline(false);
+    check(!fresh.stayOnline(), "Cannot disable server participation");
     original.setName(QStringLiteral("New room name"));
     original.setNick(QStringLiteral("new nickname"));
     original.setAutoJoin(false);
